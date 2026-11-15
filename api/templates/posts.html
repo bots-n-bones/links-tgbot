@@ -3,56 +3,25 @@
 {% block content %}
 <div class="eyebrow">Posts</div>
 <h1>Posts</h1>
-<p class="card-meta" style="margin-bottom: 20px;">Messages with external links from tracked group chats, plus channel posts forwarded to the bot.</p>
+<a class="btn" href="/collections">Collections</a>
+<a class="btn" href="/quality">Review database quality</a>
+<p class="card-meta" style="margin-bottom: 20px;">Saved messages, forwarded posts and links in the selected database.</p>
 
+<p class="card-meta" id="material-last-saved">Last saved post (UTC): {{ last_saved_at.strftime("%d.%m.%Y %H:%M") if last_saved_at else "No saved posts yet" }}. This is the save time, not the publication date.</p>
 <div class="panel">
   <div class="panel-header">
     <span class="panel-title">Posts</span>
-    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+    <div class="list-toolbar">
+      {% include "_taxonomy_filters.html" %}
       <details class="tag-select">
-        <summary>
-          {% if tag %}<span class="swatch" style="--tag-color: var({{ tag_color(tag) }});"></span>{% endif %}
-          {{ tag or "All tags" }}
-        </summary>
-        <div class="tag-select-menu">
-          <a class="tag-option" href="/posts?area={{ area or '' }}&sort={{ sort }}">All tags</a>
-          {% for name, count in all_tags %}
-            <a class="tag-option" href="/posts?tag={{ name }}&area={{ area or '' }}&sort={{ sort }}">
-              <span class="swatch" style="--tag-color: var({{ tag_color(name) }});"></span>{{ name }} ({{ count }})
-            </a>
-          {% endfor %}
-        </div>
-      </details>
-      <details class="tag-select">
-        <summary>
-          {% if area %}<span class="swatch" style="--tag-color: var({{ area_color(area) }});"></span>{% endif %}
-          {{ area or "All areas" }}
-        </summary>
-        <div class="tag-select-menu">
-          <a class="tag-option" href="/posts?tag={{ tag or '' }}&sort={{ sort }}">All areas</a>
-          {% for choice in area_choices %}
-            <a class="tag-option" href="/posts?tag={{ tag or '' }}&area={{ choice }}&sort={{ sort }}">
-              <span class="swatch" style="--tag-color: var({{ area_color(choice) }});"></span>{{ choice }}
-            </a>
-          {% endfor %}
-        </div>
-      </details>
-      <form class="filters" method="get" action="/posts">
-        <input type="hidden" name="tag" value="{{ tag or '' }}">
-        <input type="hidden" name="area" value="{{ area or '' }}">
-        <select name="sort" onchange="this.form.submit()">
-          <option value="priority" {% if sort == "priority" %}selected{% endif %}>By priority</option>
-          <option value="date" {% if sort == "date" %}selected{% endif %}>By date</option>
-        </select>
-      </form>
-      <details class="tag-select">
-        <summary><span class="plus-icon">+</span>Add post</summary>
+        <summary class="action-summary"><span class="plus-icon">+</span>Add post</summary>
         <div class="tag-select-menu tag-select-menu-left" style="min-width: 300px; padding: 14px;">
           <form hx-post="/posts/add" hx-target="#posts-list" hx-swap="outerHTML" style="display: flex; flex-direction: column; gap: 8px;">
-            <input type="text" name="url" placeholder="https://t.me/channel/123" required class="input-field">
-            <button type="submit" class="btn btn-primary">Add</button>
+            <label for="add-post-text">Text or URL</label>
+            <textarea id="add-post-text" name="text" placeholder="Text or URL" required class="input-field" rows="3" aria-describedby="add-post-status"></textarea>
+            <button type="submit" class="btn btn-primary" aria-label="Add post">Add</button>
           </form>
-          <p id="add-post-status" class="card-meta" style="margin: 8px 0 0;"></p>
+          <p id="add-post-status" class="card-meta" role="status" style="margin: 8px 0 0;"></p>
         </div>
       </details>
     </div>
@@ -61,12 +30,12 @@
   {% include "_posts_list.html" %}
 </div>
 
-<div style="display: flex; justify-content: flex-end;">
+<div class="list-export">
   <details class="tag-select">
-    <summary>Download all data</summary>
-    <div class="tag-select-menu">
-      <a class="tag-option" href="/export/posts.csv">Download .csv</a>
-      <a class="tag-option" href="/export/posts.md">Download .md</a>
+    <summary>Download current results</summary>
+    <div class="tag-select-menu tag-select-menu-left">
+      <a class="tag-option" href="/export/posts.csv?{{ request.query_params }}">Download .csv</a>
+      <a class="tag-option" href="/export/posts.md?{{ request.query_params }}">Download .md</a>
     </div>
   </details>
 </div>

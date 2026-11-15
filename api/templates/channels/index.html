@@ -4,11 +4,12 @@
 <div class="eyebrow">Channels</div>
 <h1>Channels</h1>
 <p class="card-meta" style="margin-bottom: 20px;">Parse a public Telegram channel and get a Voice DNA style report.</p>
+<p class="card-meta">Watch checks a channel every hour and saves new publications here. New watches send Telegram notifications. Posts and Links are unchanged; Voice DNA runs only when requested.</p>
 
 <div class="panel">
   <div class="panel-header">
     <span class="panel-title">History</span>
-    <div style="display: flex; gap: 8px; align-items: center;">
+    <div class="channel-toolbar">
       {% if is_logged_in %}
       <a class="btn{{ ' btn-primary' if not mine else '' }}" href="/channels">All</a>
       <a class="btn{{ ' btn-primary' if mine else '' }}" href="/channels?mine=true">My channels</a>
@@ -26,14 +27,14 @@
           <th>Status</th>
           <th>Posts</th>
           <th>Requested by</th>
-          <th>Date</th>
+          <th>Parse requested (UTC)</th>
           <th></th>
         </tr>
       </thead>
       <tbody>
         {% for job in jobs %}
         <tr>
-          <td class="col-title">@{{ job.channel_username }}</td>
+          <td class="col-title">@{{ job.channel_username }}{% if job.params_json.get('watch_id') %}<span class="row-meta"> · Watch update</span>{% endif %}</td>
           <td>{{ job.status.value }}</td>
           <td>{{ job.posts_count }}</td>
           <td>{{ requesters.get(job.requested_by_user_id, "—") }}</td>
@@ -43,6 +44,9 @@
               <a class="btn" href="/channels/parse/{{ job.id }}/results">View</a>
               {% if job.params_json.get("voice_dna") %}
                 <a class="btn" href="/channels/parse/{{ job.id }}/report">Report</a>
+              {% endif %}
+              {% if job.params_json.get("watch_id") %}
+                <button class="btn" onclick="this.disabled=true;fetch('/api/channels/parse/{{ job.id }}/report',{method:'POST'}).then(r=>{if(!r.ok)throw Error();location.href='/channels/parse/{{ job.id }}/report'}).catch(()=>{this.disabled=false;showUIError('Could not start Voice DNA. Please try again.')})">Generate Voice DNA</button>
               {% endif %}
             {% elif job.status.value == "failed" %}
               <span class="row-meta">{{ job.error_message or "Failed" }}</span>

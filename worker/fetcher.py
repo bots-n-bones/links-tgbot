@@ -1,13 +1,16 @@
 """Fetch метаданных страницы (TZ F-20/F-21/F-25, retry NF-02)."""
 
+import json
 from dataclasses import dataclass
-from urllib.parse import urljoin, urlparse
+from datetime import UTC, datetime
+from urllib.parse import urlencode, urljoin, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from shared.redact import redact_text
+from worker.safe_http import public_get, public_transport
 
 TEXT_LIMIT = 4000  # F-25: 3000-5000 символов
 REQUEST_TIMEOUT = 10.0
@@ -25,6 +28,38 @@ class PageMeta:
     favicon_url: str | None
     domain: str
     raw_text: str
+    published_at: datetime | None = None
+
+
+def extract_publication_date(soup):
+    values = []
+    for key in ("article:published_time", "datePublished", "pubdate", "publish-date"):
+        tag = soup.find("meta", property=key) or soup.find("meta", attrs={"name": key})
+        if tag and tag.get("content"):
+            values.append(tag["content"])
+
+    def walk(value):
+        if isinstance(value, dict):
+            if value.get("datePublished"):
+                values.append(value["datePublished"])
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+
+    for tag in soup.find_all("script", type="application/ld+json"):
+        try:
+            walk(json.loads(tag.string or tag.get_text()))
+        except (ValueError, TypeError):
+            pass
+    for value in values:
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+        except ValueError:
+            pass
+    return None
 
 
 def _extract_domain(url: str) -> str:
@@ -53,9 +88,7 @@ def _extract_text(soup: BeautifulSoup, limit: int) -> str:
     reraise=True,
 )
 async def _get(client: httpx.AsyncClient, url: str) -> httpx.Response:
-    response = await client.get(url, timeout=REQUEST_TIMEOUT, follow_redirects=True)
-    response.raise_for_status()
-    return response
+    return await public_get(client, url, timeout=REQUEST_TIMEOUT)
 
 
 async def fetch_metadata(url: str, *, text_limit: int = TEXT_LIMIT) -> PageMeta:
@@ -66,7 +99,7 @@ async def fetch_metadata(url: str, *, text_limit: int = TEXT_LIMIT) -> PageMeta:
     Telegram-сообщения (F-21).
     """
     try:
-        async with httpx.AsyncClient(headers={"User-Agent": "LinkCollectorBot/1.0"}) as client:
+        async with httpx.AsyncClient(transport=public_transport(), trust_env=False, headers={"User-Agent": "LinkCollectorBot/1.0"}) as client:
             response = await _get(client, url)
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
         # InvalidURL — не подкласс HTTPError (голый Exception), но всё равно
@@ -78,6 +111,16 @@ async def fetch_metadata(url: str, *, text_limit: int = TEXT_LIMIT) -> PageMeta:
 
     soup = BeautifulSoup(response.text, "html.parser")
     title_tag = soup.find("title")
+    title = title_tag.get_text(strip=True) if title_tag else None
+    if urlparse(url).hostname in {"youtu.be", "youtube.com", "www.youtube.com", "m.youtube.com"}:
+        try:
+            async with httpx.AsyncClient(transport=public_transport(), trust_env=False) as client:
+                video = await _get(client, "https://www.youtube.com/oembed?" + urlencode({"url": url, "format": "json"}))
+            title = video.json().get("title") or title
+        except (httpx.HTTPError, FetchError, ValueError):
+            pass
+        if title and title.strip(" -–—").lower() == "youtube":
+            title = "YouTube"
     og_desc = soup.find("meta", property="og:description") or soup.find(
         "meta", attrs={"name": "description"}
     )
@@ -87,9 +130,10 @@ async def fetch_metadata(url: str, *, text_limit: int = TEXT_LIMIT) -> PageMeta:
         description = content.strip() if content else None
 
     return PageMeta(
-        title=title_tag.get_text(strip=True) if title_tag else None,
+        title=title,
         description=description,
         favicon_url=_extract_favicon(soup, str(response.url)),
         domain=_extract_domain(str(response.url)),
+        published_at=extract_publication_date(soup),
         raw_text=_extract_text(soup, text_limit),
     )

@@ -1,0 +1,18 @@
+{% extends 'base.html' %}{% block content %}
+<h1>Collections</h1><p>Create named sets of posts in the selected database. Team collections are shared with team members.</p>
+{% macro editor(item=none) %}
+<form data-collection-form {% if item %}data-id="{{ item.id }}"{% endif %} class="edit-form card" style="margin-bottom:16px;">
+<label>Title <input name="title" required maxlength="200" value="{{ item.title if item else '' }}"></label>
+<label>Description <textarea name="description" maxlength="4000">{{ item.summary_md if item else '' }}</textarea></label>
+<details><summary>Select posts</summary>{% for post in posts %}<label style="display:block;"><input type="checkbox" name="post_ids" value="{{ post.id }}" {% if item and post.id in item.post_ids %}checked{% endif %}> #{{ post.id }} {{ (post.summary or post.text or 'No text')[:140] }}</label>{% endfor %}</details>
+<button class="btn" type="submit">{{ 'Save collection' if item else 'Create collection' }}</button><p role="status"></p>
+</form>{% endmacro %}
+<details><summary>Create collection</summary>{{ editor() }}</details>
+{% for item in collections %}<h2>{{ item.title }}</h2><a class="btn" href="/collections/{{ item.id }}/export/posts.md">Download .md</a> <a class="btn" href="/collections/{{ item.id }}/export/posts.csv">Download .csv</a><p>Owner #{{ item.owner_user_id }} · {{ item.post_ids|length }} posts</p>{{ editor(item) }}{% else %}<p>No collections yet.</p>{% endfor %}
+<script>
+document.querySelectorAll('[data-collection-form]').forEach(form=>form.addEventListener('submit',async event=>{
+ event.preventDefault();const data=new FormData(form),status=form.querySelector('[role="status"]'),button=form.querySelector('button');button.disabled=true;
+ try{const response=await fetch('/api/collections'+(form.dataset.id?'/'+form.dataset.id:''),{method:form.dataset.id?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:data.get('title'),description:data.get('description'),post_ids:data.getAll('post_ids').map(Number)})});if(!response.ok)throw new Error();location.reload();}
+ catch(_){status.textContent='Could not save collection. Your edits are retained.';button.disabled=false;}
+}));
+</script>{% endblock %}

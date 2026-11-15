@@ -1,65 +1,19 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="eyebrow">Links</div>
-<h1>Links</h1>
-<p class="card-meta" style="margin-bottom: 20px;">Every link the team has captured, in one searchable table.</p>
-
 <div class="panel">
   <div class="panel-header">
     <span class="panel-title">Links</span>
-    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-      <form class="filters" hx-get="/partials/links" hx-target="#links-list" hx-swap="outerHTML" hx-trigger="change">
-        <details class="tag-select">
-          <summary>
-            {% if tag %}<span class="swatch" style="--tag-color: var({{ tag_color(tag) }});"></span>{% endif %}
-            {{ tag or "All tags" }}
-          </summary>
-          <div class="tag-select-menu">
-            <a class="tag-option" href="#"
-               hx-get="/partials/links?tag=&area={{ area or '' }}&sort={{ sort }}" hx-target="#links-list" hx-swap="outerHTML"
-               onclick="this.closest('details').open=false">All tags</a>
-            {% for name, count in all_tags %}
-              <a class="tag-option" href="#"
-                 hx-get="/partials/links?tag={{ name }}&area={{ area or '' }}&sort={{ sort }}" hx-target="#links-list" hx-swap="outerHTML"
-                 onclick="this.closest('details').open=false">
-                <span class="swatch" style="--tag-color: var({{ tag_color(name) }});"></span>{{ name }} ({{ count }})
-              </a>
-            {% endfor %}
-          </div>
-        </details>
-        <details class="tag-select">
-          <summary>
-            {% if area %}<span class="swatch" style="--tag-color: var({{ area_color(area) }});"></span>{% endif %}
-            {{ area or "All areas" }}
-          </summary>
-          <div class="tag-select-menu">
-            <a class="tag-option" href="#"
-               hx-get="/partials/links?tag={{ tag or '' }}&area=&sort={{ sort }}" hx-target="#links-list" hx-swap="outerHTML"
-               onclick="this.closest('details').open=false">All areas</a>
-            {% for choice in area_choices %}
-              <a class="tag-option" href="#"
-                 hx-get="/partials/links?tag={{ tag or '' }}&area={{ choice }}&sort={{ sort }}" hx-target="#links-list" hx-swap="outerHTML"
-                 onclick="this.closest('details').open=false">
-                <span class="swatch" style="--tag-color: var({{ area_color(choice) }});"></span>{{ choice }}
-              </a>
-            {% endfor %}
-          </div>
-        </details>
-        <select name="sort">
-          <option value="date" {% if sort == "date" %}selected{% endif %}>By date</option>
-          <option value="priority" {% if sort == "priority" %}selected{% endif %}>By priority</option>
-          <option value="tested" {% if sort == "tested" %}selected{% endif %}>By tested</option>
-          <option value="usefulness" {% if sort == "usefulness" %}selected{% endif %}>By usefulness</option>
-        </select>
-      </form>
+    <div class="list-toolbar">
+      {% include "_taxonomy_filters.html" %}
       <details class="tag-select">
-        <summary><span class="plus-icon">+</span>Add link</summary>
+        <summary class="action-summary"><span class="plus-icon">+</span>Add link</summary>
         <div class="tag-select-menu tag-select-menu-left" style="min-width: 300px; padding: 14px;">
           <form hx-post="/links/add" hx-target="#links-list" hx-swap="outerHTML" style="display: flex; flex-direction: column; gap: 8px;">
-            <input type="text" name="url" placeholder="https://…" required class="input-field">
-            <button type="submit" class="btn btn-primary">Add</button>
+            <label for="add-link-url">URL</label>
+            <input type="url" id="add-link-url" name="url" placeholder="https://…" required class="input-field" aria-describedby="add-link-status">
+            <button type="submit" class="btn btn-primary" aria-label="Add link">Add</button>
           </form>
-          <p id="add-link-status" class="card-meta" style="margin: 8px 0 0;"></p>
+          <p id="add-link-status" class="card-meta" role="status" style="margin: 8px 0 0;"></p>
         </div>
       </details>
     </div>
@@ -67,12 +21,12 @@
   {% include "_links_list.html" %}
 </div>
 
-<div style="display: flex; justify-content: flex-end;">
+<div class="list-export">
   <details class="tag-select">
-    <summary>Download all data</summary>
-    <div class="tag-select-menu">
-      <a class="tag-option" href="/export/links.csv">Download .csv</a>
-      <a class="tag-option" href="/export/links.md">Download .md</a>
+    <summary>Download current results</summary>
+    <div class="tag-select-menu tag-select-menu-left">
+      <a class="tag-option" href="/export/links.csv?{{ request.query_params }}">Download .csv</a>
+      <a class="tag-option" href="/export/links.md?{{ request.query_params }}">Download .md</a>
     </div>
   </details>
 </div>

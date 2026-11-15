@@ -1,16 +1,17 @@
-<div id="link-{{ link.id }}">
+<div id="link-{{ link.dom_id }}">
   <h1>{{ link.title or link.url }}</h1>
   <p><a href="/links/{{ link.id }}/visit" target="_blank" rel="noopener" class="source-url">{{ link.url }}</a></p>
-  {% if link.description %}<p>{{ link.description }}</p>{% endif %}
+  {% if link.description %}<p>{{ link.description }}</p>{% else %}<p class="card-meta">No description available. The website content may have been unavailable during processing.</p>{% endif %}
   <div class="tags">
-    {% if link.area %}<span class="tag" style="--tag-color: var({{ area_color(link.area) }});">{{ link.area }}</span>{% endif %}
-    {% for t in link.tags %}<span class="tag" style="--tag-color: var({{ tag_color(t.name) }});">{{ t.name }}</span>{% endfor %}
+    {% if link.area %}<span class="tag" style="--tag-color: var({{ area_color(link.area) }});">{{ area_label(link.area) }}</span>{% endif %}
+    {% for t in link.tags %}<a class="tag" href="{{ tag_url(t.name) }}" style="--tag-color: var({{ tag_color(t.name) }});">{{ t.name }}</a>{% endfor %}
   </div>
   <p class="card-meta">
     {{ link.click_count }} {{ clicks_label(link.click_count) }}
     {% if link.click_count >= 3 %}<span class="badge">Popular</span>{% endif %}
   </p>
+  <p class="card-meta">Priority combines recency, number of sources and senders; your manual priority can override sorting. Usefulness is an AI estimate, not a verified rating.</p>
   <div class="row-actions" style="margin-top: 12px;">
-    <button class="btn" hx-get="/links/{{ link.id }}/detail-edit-form" hx-target="#link-{{ link.id }}" hx-swap="outerHTML">Edit</button>
+    <button class="btn" hx-get="/links/{{ link.id }}/detail-edit-form" hx-target="#link-{{ link.dom_id }}" hx-swap="outerHTML">Edit</button>
   </div>
 </div>

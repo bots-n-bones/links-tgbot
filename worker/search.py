@@ -34,7 +34,8 @@ class OpenAIWebSearchClient:
         response = await self._client.responses.create(
             model=self._model,
             tools=[{"type": "web_search"}],
-            input=f"Find materials on the topic: {query}",
+            tool_choice="required",
+            input=f"Search the web and cite up to {max_results} distinct relevant individual articles from multiple sources. {query}",
         )
         results: list[SearchResult] = []
         for item in getattr(response, "output", []) or []:
@@ -47,7 +48,10 @@ class OpenAIWebSearchClient:
                             SearchResult(
                                 title=getattr(annotation, "title", None) or annotation.url,
                                 url=annotation.url,
-                                snippet=(getattr(content, "text", "") or "")[:300],
+                                snippet=(getattr(content, "text", "") or "")[
+                                    max(0, (getattr(annotation, "start_index", 0) or 0) - 500):
+                                    (getattr(annotation, "end_index", 0) or 0) + 150
+                                ],
                             )
                         )
 
@@ -66,7 +70,7 @@ class FakeSearchClient:
         return [
             SearchResult(
                 title=f"Фейковый результат {i} по «{query}»",
-                url=f"https://example.com/search/{query[:20]}/{i}",
+                url=f"https://example.com/articles/local-test-{i}",
                 snippet=f"Фейковый сниппет {i}.",
             )
             for i in range(count)

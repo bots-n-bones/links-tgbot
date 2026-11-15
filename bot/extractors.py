@@ -59,6 +59,7 @@ def extract_urls(message: object) -> list[str]:
         *_regex_urls(text),
         *_entities_urls(caption, caption_entities),
         *_regex_urls(caption),
+        *_rich_content(rich_message_data(message))[1],
     ]
 
     seen: set[str] = set()
@@ -68,3 +69,44 @@ def extract_urls(message: object) -> list[str]:
             seen.add(url)
             result.append(url)
     return result
+
+
+def rich_message_data(message):
+    """Support typed SDK models and newer Bot API fields retained as extras."""
+    value = getattr(message, "rich_message", None)
+    return value.model_dump(mode="json", exclude_none=True) if hasattr(value, "model_dump") else value
+
+
+def _rich_content(node):
+    """Return readable text and web links, never treating media metadata as text."""
+    if isinstance(node, str):
+        return node, _regex_urls(node)
+    if isinstance(node, list):
+        parts = [_rich_content(item) for item in node]
+        return "".join(text for text, _ in parts), [url for _, urls in parts for url in urls]
+    if not isinstance(node, dict):
+        return "", []
+    texts, urls = [], []
+    url = node.get("url")
+    if isinstance(url, str) and not url.startswith(("#", "tg:", "mailto:", "tel:")):
+        urls.append(url)
+    # Structural containers only: don't traverse users, file IDs or callback data.
+    for key in ("text", "title", "subtitle", "caption", "credit", "alternative_text",
+                "blocks", "items", "rows", "cells", "buttons", "button", "content"):
+        if key not in node:
+            continue
+        value = node[key]
+        if key in ("blocks", "items", "rows") and isinstance(value, list):
+            parts = [_rich_content(item) for item in value]
+            text = "\n".join(part[0] for part in parts if part[0])
+            found = [url for _, links in parts for url in links]
+        else:
+            text, found = _rich_content(value)
+        texts.append(text)
+        urls.extend(found)
+    return "\n".join(t for t in texts if t), urls
+
+
+def message_text(message):
+    return (getattr(message, "text", None) or getattr(message, "caption", None)
+            or _rich_content(rich_message_data(message))[0] or "")

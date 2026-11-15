@@ -52,7 +52,7 @@ def build_chart_data(
     close_labels, close_data = _distribution([a.close_type for a in post_analyses])
     persona_counter: Counter[str] = Counter()
     for analysis in post_analyses:
-        persona_counter.update(analysis.persona_markers)
+        persona_counter.update(set(analysis.persona_markers))
     total_persona = sum(persona_counter.values()) or 1
 
     ethos = pathos = logos = 0.0
@@ -82,7 +82,7 @@ def build_chart_data(
             "data": {
                 "labels": radar_labels,
                 "datasets": [
-                    {"label": "Voice DNA", "data": [radar.get(k, 0.0) for k in radar_keys]}
+                    {"label": "Voice DNA", "data": [radar.get(k) for k in radar_keys]}
                 ],
             },
             "options": {"scales": {"r": {"min": 0, "max": 100}}},
@@ -92,17 +92,17 @@ def build_chart_data(
             "data": {
                 "labels": [
                     "Funny←→Serious",
-                    "Formal←→Casual",
-                    "Respect←→Irreverent",
+                    "Casual←→Formal",
+                    "Irreverent←→Respectful",
                     "Enthusiastic←→Matter-of-fact",
                 ],
                 "datasets": [
                     {
                         "data": [
-                            profile.tone_dimensions.get("funny_serious", 0.0),
-                            profile.tone_dimensions.get("formal_casual", 0.0),
-                            profile.tone_dimensions.get("respectful_irreverent", 0.0),
-                            profile.tone_dimensions.get("enthusiastic_matter_of_fact", 0.0),
+                            profile.tone_dimensions.get("funny_serious"),
+                            (100 - profile.tone_dimensions["formal_casual"] if "formal_casual" in profile.tone_dimensions else None),
+                            (100 - profile.tone_dimensions["respectful_irreverent"] if "respectful_irreverent" in profile.tone_dimensions else None),
+                            profile.tone_dimensions.get("enthusiastic_matter_of_fact"),
                         ]
                     }
                 ],
@@ -121,7 +121,7 @@ def build_chart_data(
             "type": "bar",
             "data": {
                 "labels": [str(i + 1) for i in range(len(metrics.post_sentence_avgs))],
-                "datasets": [{"label": "Avg sentence length", "data": metrics.post_sentence_avgs}],
+                "datasets": [{"label": "Avg sentence length (words)", "data": metrics.post_sentence_avgs}],
             },
             "options": {"slv": metrics.slv},
         },
@@ -184,7 +184,8 @@ def build_chart_data(
                 "labels": list(persona_counter.keys()),
                 "datasets": [
                     {
-                        "data": [count / total_persona * 100 for count in persona_counter.values()],
+                        "label": "Share of persona markers (%)",
+                        "data": [round(count / total_persona * 100, 1) for count in persona_counter.values()],
                     }
                 ],
             },

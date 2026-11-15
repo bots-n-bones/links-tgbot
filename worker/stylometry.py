@@ -19,9 +19,21 @@ _VSR_WORDS = json.loads(_VSR_WORDS_PATH.read_text())
 _CONCRETE_WORDS = {w.lower() for w in _VSR_WORDS["concrete"]}
 _ABSTRACT_WORDS = {w.lower() for w in _VSR_WORDS["abstract"]}
 
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
-_WORD_RE = re.compile(r"[a-zA-Zа-яА-ЯёЁ0-9_]+")
-_EMOJI_RE = re.compile("[\U0001f300-\U0001faff\U00002600-\U000027bf\U0001f1e6-\U0001f1ff]")
+# Sentence boundaries follow terminal punctuation, never layout alone.
+_ABBREVIATION_RE = re.compile(
+    r"\b(?:т\.\s*[едкнп]\.|т\.\s*д\.|и\.\s*о\.|e\.g\.|i\.e\.|"
+    r"(?:г|ул|д|стр|рис|им|др|руб|тыс|млн|проф|доц|Mr|Mrs|Dr|Prof|vs)\.)",
+    re.IGNORECASE,
+)
+_WORD_RE = re.compile(r"[0-9]+(?:[.,][0-9]+)+|[a-zA-Zа-яА-ЯёЁ0-9_]+(?:[-‐‑][a-zA-Zа-яА-ЯёЁ0-9_]+)*")
+# Count a visible emoji sequence once: flags, skin tones, keycaps and ZWJ families.
+_EMOJI_BASE = r"[\U0001f300-\U0001faff\U00002600-\U000027bf\u00a9\u00ae\u203c\u2049\u2122\u2139\u2194-\u21ff\u2300-\u23ff\u2b00-\u2bff\u3030\u303d\u3297\u3299]"
+_EMOJI_COMPONENT = _EMOJI_BASE + r"[\ufe0e\ufe0f]?[\U0001f3fb-\U0001f3ff]?"
+_EMOJI_RE = re.compile(
+    r"[\U0001f1e6-\U0001f1ff]{2}|[0-9#*]\ufe0f?\u20e3|"
+    + _EMOJI_COMPONENT + r"(?:\u200d" + _EMOJI_COMPONENT + r")*(?:[\U000e0020-\U000e007e]+\U000e007f)?"
+)
+
 _LIST_MARKER_RE = re.compile(r"^\s*([-•*]|\d+[.)])\s+", re.MULTILINE)
 _URL_RE = re.compile(r"https?://\S+")
 
@@ -120,12 +132,44 @@ class MetricsJson(BaseModel):
     radar: dict[str, float]
 
 
+def _metric_text(text: str) -> str:
+    # Keep terminal punctuation after a URL, but never count its components.
+    cleaned = re.sub(
+        r"https?://[^\s<>]+|www\.[^\s<>]+|[\w.+-]+@[\w.-]+\.\w+",
+        lambda m: re.search(r"[.!?…]+$", m[0])[0] if re.search(r"[.!?…]+$", m[0]) else "",
+        text,
+    )
+    return _LIST_MARKER_RE.sub("", cleaned)
+
+
 def _split_sentences(text: str) -> list[str]:
-    return [s for s in _SENTENCE_SPLIT_RE.split(text.strip()) if s]
+    cleaned = _metric_text(text)
+
+    def protect_abbreviation(match: re.Match) -> str:
+        token = match[0]
+        following = cleaned[match.end():].lstrip(' \t\r\n"\'«“(')
+        # An abbreviation can also end a sentence: "3.14 руб. Это тест."
+        # Titles, initials and address abbreviations may precede a proper name.
+        before_name = token.lower() in {
+            "г.", "ул.", "д.", "им.", "проф.", "доц.", "mr.", "mrs.", "dr.", "prof."
+        }
+        if following[:1].isupper() and not before_name:
+            return token[:-1].replace(".", "∯") + "."
+        return token.replace(".", "∯")
+
+    protected = _ABBREVIATION_RE.sub(protect_abbreviation, cleaned)
+    protected = re.sub(r"(?<=\d)\.(?=\d)", "∯", protected)
+    protected = re.sub(r"\b([A-ZА-ЯЁ])\.(?=\s*[A-ZА-ЯЁ])", r"\1∯", protected)
+    sentences = []
+    for sentence in re.split(r"[.!?…]+[\"'»”)]*", protected):
+        sentence = re.sub(r"\s+", " ", sentence.replace("∯", ".")).strip()
+        if _words(sentence):
+            sentences.append(sentence)
+    return sentences
 
 
 def _words(text: str) -> list[str]:
-    return _WORD_RE.findall(text)
+    return _WORD_RE.findall(_metric_text(text))
 
 
 def _is_list_post(text: str) -> bool:

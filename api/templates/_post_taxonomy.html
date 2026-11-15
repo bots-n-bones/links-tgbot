@@ -1,0 +1,14 @@
+<section id="post-taxonomy" style="margin-top:20px;">
+  <h2>Area &amp; Tags</h2>
+  <div class="tags">{% for tag in post.tags %}<a class="tag" href="/posts?tag={{ tag.name|urlencode }}">{{ tag.name }}</a>{% endfor %}</div>
+  <form data-autosave class="edit-form" hx-post="/ui/posts/{{ post.id }}/taxonomy" hx-target="#post-taxonomy" hx-swap="outerHTML">
+    <label for="post-area">Area</label>
+    <select id="post-area" name="area">{% for choice in area_choices %}<option value="{{ choice }}" {% if post.area == choice or (not post.area and choice == "other") %}selected{% endif %}>{{ area_label(choice) }}</option>{% endfor %}</select>
+    <label for="post-tags">Tags (up to 4, comma-separated)</label>
+    <input id="post-tags" name="tags" value="{{ post.tags|map(attribute='name')|join(', ') }}">
+    <p class="card-meta">Area is the main category. Tags describe specific topics or formats. Russian synonyms are normalized; duplicate Area labels are removed. Manual choices are preserved during reprocessing.</p>
+    <p class="card-meta" data-save-status role="status" aria-live="polite">Changes save automatically.</p>
+    <button class="btn" type="submit">Save Area &amp; Tags</button>
+    {% if saved %}<p role="status">Saved. Your choices are protected from automatic changes.</p>{% endif %}
+  </form>
+</section>

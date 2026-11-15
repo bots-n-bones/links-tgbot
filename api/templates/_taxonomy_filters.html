@@ -1,0 +1,30 @@
+<form class="filters taxonomy-filters" method="get" action="{{ '/posts' if request.url.path.startswith('/posts') else '/links' }}">
+  <input type="search" class="input-field" name="q" value="{{ q }}" placeholder="Search materials…" aria-label="Search materials" style="max-width:220px;">
+  <select name="area" aria-label="Area">
+    <option value="">All areas</option>
+    {% for choice in area_choices %}<option value="{{ choice }}" {% if area == choice %}selected{% endif %}>{{ area_label(choice) }}</option>{% endfor %}
+  </select>
+  <input type="hidden" name="tag" value="{{ selected_tags_csv }}">
+  <details class="tag-select">
+    <summary>Tags{% if selected_tags %} · {{ selected_tags|length }}{% endif %}</summary>
+    <div class="tag-select-menu" style="padding:12px;max-height:300px;overflow-y:auto;">
+      <p class="card-meta">Match all selected tags</p>
+      {% for name, count in all_tags %}
+      <label class="tag-option" style="display:flex;gap:8px;align-items:center;">
+        <input type="checkbox" value="{{ name }}" data-tag-choice {% if name in selected_tags %}checked{% endif %} style="width:auto;"> {{ name }} ({{ count }})
+      </label>
+      {% else %}<span class="card-meta">No tags yet</span>{% endfor %}
+      <button class="btn" type="submit">Apply tags</button>
+    </div>
+  </details>
+  <select name="sort" aria-label="Sort">
+    <option value="date" {% if sort == 'date' %}selected{% endif %}>By date</option>
+    <option value="priority" {% if sort == 'priority' %}selected{% endif %}>By priority</option>
+    {% if not request.url.path.startswith('/posts') %}
+    <option value="usefulness" {% if sort == 'usefulness' %}selected{% endif %}>By usefulness</option>
+    {% endif %}
+  </select>
+  <button class="btn" type="submit">Search</button>
+  <a class="btn" href="{{ '/posts' if request.url.path.startswith('/posts') else '/links' }}">Reset</a>
+  {% if selected_tags %}<div class="tags">{% for name in selected_tags %}<a href="{{ tag_url(name) }}" class="tag" title="Remove filter">{{ name }} ×</a>{% endfor %}</div>{% endif %}
+</form>

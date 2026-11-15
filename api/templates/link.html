@@ -1,20 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
-<a href="/" class="back-link">&larr; back</a>
+<a href="/links{% if request.query_params.get('back') %}?{{ request.query_params.get('back') }}{% endif %}" class="back-link">&larr; Back to links</a>
 
 {% include "_link_detail_view.html" %}
 
-<h2>Sources</h2>
-<ul class="sources-list">
-  {% for s in link.sources %}
-    <li>{{ s.source_type.value }} — {{ s.chat_title or 'DM' }} — {{ s.sender_name or s.sender_id }} — {{ s.created_at.strftime('%Y-%m-%d %H:%M') }}</li>
-  {% else %}
-    <li>No sources yet.</li>
-  {% endfor %}
-</ul>
-
-<h2>Research report</h2>
-<div id="research-result">
-  <button class="btn btn-primary" hx-post="/links/{{ link.id }}/research" hx-target="#research-result" hx-swap="outerHTML">Run research</button>
-</div>
+<h2 id="research">Link research</h2>
+<p class="card-meta">Find additional sources on the web and prepare a research report about this link.</p>
+{% if report %}{% include "_research_status.html" %}{% else %}
+<div id="research-result"><button class="btn btn-primary" hx-post="/links/{{ link.id }}/research" hx-target="#research-result" hx-swap="outerHTML">Start research</button></div>
+{% endif %}
 {% endblock %}

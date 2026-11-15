@@ -3,16 +3,15 @@
 <div class="table-scroll">
   <table class="data-table data-table-links">
     <colgroup>
-      <col style="width: 10%;">
-      <col style="width: 38%;">
-      <col style="width: 10%;">
-      <col style="width: 5%;">
-      <col style="width: 6%;">
-      <col style="width: 5%;">
-      <col style="width: 7%;">
-      <col style="width: 8%;">
-      <col style="width: 5%;">
-      <col style="width: 6%;">
+      <col class="link-col-title">
+      <col class="link-col-description">
+      <col class="link-col-tags">
+      <col class="link-col-area">
+      <col class="link-col-priority">
+      <col class="link-col-date">
+      <col class="link-col-post">
+      <col class="link-col-usefulness">
+      <col class="link-col-actions">
     </colgroup>
     <thead>
       <tr>
@@ -21,8 +20,7 @@
         <th>Tags</th>
         <th>Area</th>
         <th>Priority</th>
-        <th>Tested</th>
-        <th>Date</th>
+        <th>Last saved</th>
         <th>Post Link</th>
         <th>Usefulness</th>
         <th></th>
@@ -43,15 +41,13 @@
 {% set total_pages = ((total - 1) // page_size) + 1 %}
 <div class="pagination">
   {% if page > 1 %}
-    <a href="#" hx-get="/partials/links?tag={{ tag or '' }}&area={{ area or '' }}&sort={{ sort }}&page={{ page - 1 }}"
-       hx-target="#links-list" hx-swap="outerHTML">←</a>
+    <a href="/links?tag={{ tag or '' }}&area={{ area or '' }}&sort={{ sort }}&page={{ page - 1 }}&q={{ q|urlencode }}">←</a>
   {% else %}
     <span class="pagination-disabled">←</span>
   {% endif %}
   <span class="pagination-current">Page {{ page }} of {{ total_pages }}</span>
   {% if page < total_pages %}
-    <a href="#" hx-get="/partials/links?tag={{ tag or '' }}&area={{ area or '' }}&sort={{ sort }}&page={{ page + 1 }}"
-       hx-target="#links-list" hx-swap="outerHTML">→</a>
+    <a href="/links?tag={{ tag or '' }}&area={{ area or '' }}&sort={{ sort }}&page={{ page + 1 }}&q={{ q|urlencode }}">→</a>
   {% else %}
     <span class="pagination-disabled">→</span>
   {% endif %}

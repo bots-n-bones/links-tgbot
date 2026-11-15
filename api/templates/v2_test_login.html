@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}BNB Links — Test login{% endblock %}
+{% block content %}
+<div class="card"><h1>BNB Links v2 · test version</h1>
+<p>Separate local database. Telegram, AI and web search use test responses here.</p>
+<button class="btn" data-id="1001">Sign in as Test owner (1001)</button>
+<button class="btn" data-id="1002">Sign in as Test member (1002)</button><p id="error"></p>
+</div><script>
+document.querySelectorAll('button[data-id]').forEach(button=>button.onclick=async()=>{
+const r=await fetch('/test/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({telegram_id:Number(button.dataset.id)})});
+if(r.ok)location.href='/posts';else document.getElementById('error').textContent=await r.text();
+});
+</script>
+{% endblock %}

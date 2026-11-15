@@ -3,6 +3,7 @@
 личке (bot/handlers/private.py, только форварды из публичных каналов)."""
 
 from aiogram.types import Message, MessageOriginChannel
+from bot.extractors import message_text
 
 
 def resolve_post_url(message: Message) -> str:
@@ -38,7 +39,7 @@ def build_post_payload(message: Message, urls: list[str]) -> dict:
         "chat_title": chat_title,
         "sender_id": message.from_user.id if message.from_user else None,
         "sender_name": message.from_user.full_name if message.from_user else None,
-        "text": message.text or message.caption,
+        "text": message_text(message),
         "urls": urls,
         "post_url": resolve_post_url(message),
         "photo_file_id": message.photo[-1].file_id if message.photo else None,

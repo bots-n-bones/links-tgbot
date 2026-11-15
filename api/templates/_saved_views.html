@@ -1,0 +1,8 @@
+<details class="card" data-saved-views data-view-owner="{{ user.id }}" data-view-scope="{{ scope.workspace_id or 'personal' }}" style="margin:16px 0;">
+<summary>Saved views</summary>
+<p class="card-meta">Save the current search, Area, tags and sort. Personal views follow your account across devices. Team views are shared with members of the selected team.</p>
+<form data-save-view style="display:flex;gap:8px;flex-wrap:wrap;">
+<label>View name <input class="input-field" name="name" required maxlength="80" placeholder="e.g. Agent tutorials"></label>
+<button class="btn" type="submit">Save current filters</button></form>
+<p role="status" aria-live="polite"></p><ul data-views-list></ul>
+</details>

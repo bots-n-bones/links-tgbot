@@ -6,11 +6,13 @@ worker.tasks.analyze_channel_voice_dna, когда params_json["voice_dna"]=true
 (тот же "soft-fail, не роняем job" паттерн, что и в channel_scraper.py).
 """
 
+import json
 import logging
+from statistics import median
 from collections import Counter
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from db.models import (
     ChannelParsedPost,
@@ -19,7 +21,7 @@ from db.models import (
     ChannelVoiceReport,
     ChannelVoiceReportStatus,
 )
-from db.session import get_sessionmaker
+from db.session import get_engine, get_sessionmaker
 from shared.config import get_settings
 from worker.llm import get_llm_client
 from worker.stylometry import MetricsJson, compute_metrics
@@ -46,8 +48,11 @@ async def classify_posts_batch(
         payload = [{"post_id": p.id, "text": _truncate(p.text)} for p in batch]
         batch_result = await client.classify_posts_batch(posts=payload, model=model)
         by_id = {item.post_id: item for item in batch_result.items}
+        expected = {post.id for post in batch}
+        if set(by_id) != expected or len(batch_result.items) != len(batch):
+            raise ValueError("Incomplete or duplicate Voice DNA classifications")
         for post in batch:
-            results.append(by_id.get(post.id, PostVoiceAnalysis(post_id=post.id)))
+            results.append(by_id[post.id])
     return results
 
 
@@ -71,9 +76,7 @@ def compute_deterministic_profile_fields(post_analyses: list[PostVoiceAnalysis])
     _, punctuation_share = _mode_share([a.punctuation_style for a in post_analyses])
     style_consistency = (register_share + punctuation_share) / 2
 
-    dominant_template, template_frequency = _mode_share(
-        [a.body_structure for a in post_analyses]
-    )
+    dominant_template, template_frequency = _mode_share([a.body_structure for a in post_analyses])
     _, hook_share = _mode_share([a.hook_type for a in post_analyses])
     _, close_share = _mode_share([a.close_type for a in post_analyses])
     structure_consistency = (template_frequency + hook_share + close_share) / 3
@@ -89,14 +92,15 @@ def compute_deterministic_profile_fields(post_analyses: list[PostVoiceAnalysis])
 def _merge_radar(metrics_radar: dict, profile_radar: dict) -> dict:
     """rhythm/specificity — детерминированные (stylometry.py), остальные 4
     оси — из LLM-агрегации (§6.2 примечание)."""
-    return {
+    values = {
         "rhythm": metrics_radar.get("rhythm", 0.0),
         "specificity": metrics_radar.get("specificity", 0.0),
-        "register": profile_radar.get("register", 0.0),
-        "structure": profile_radar.get("structure", 0.0),
-        "rhetoric": profile_radar.get("rhetoric", 0.0),
-        "engagement": profile_radar.get("engagement", 0.0),
+        "register": profile_radar.get("register"),
+        "structure": profile_radar.get("structure"),
+        "rhetoric": profile_radar.get("rhetoric"),
+        "engagement": profile_radar.get("engagement"),
     }
+    return {key: value for key, value in values.items() if value is not None}
 
 
 def render_report_markdown(
@@ -150,7 +154,13 @@ async def _fail_report(sessionmaker, job_id: int) -> None:
         await session.commit()
 
 
-async def analyze_voice_dna(job_id: int) -> None:
+async def analyze_voice_dna(job_id: int, *, saved_analyses=None) -> None:
+    async with get_engine().begin() as lock:
+        await lock.execute(text("SELECT pg_advisory_xact_lock(91828, :job_id)"), {"job_id": job_id})
+        await _analyze_voice_dna(job_id, saved_analyses=saved_analyses)
+
+
+async def _analyze_voice_dna(job_id: int, *, saved_analyses=None) -> None:
     settings = get_settings()
     sessionmaker = get_sessionmaker()
 
@@ -158,17 +168,16 @@ async def analyze_voice_dna(job_id: int) -> None:
         job = await session.get(ChannelParseJob, job_id)
         if job is None:
             return
-        posts = list(
-            (
-                await session.execute(
-                    select(ChannelParsedPost)
-                    .where(ChannelParsedPost.job_id == job_id)
-                    .order_by(ChannelParsedPost.published_at)
-                )
-            )
-            .scalars()
-            .all()
+        existing = await session.scalar(
+            select(ChannelVoiceReport).where(ChannelVoiceReport.job_id == job_id)
         )
+        if existing and existing.status == "done":
+            return
+        if existing:
+            await session.delete(existing)
+            await session.commit()
+        posts = [ChannelParsedPost.model_validate(p) for p in job.posts]
+        posts.sort(key=lambda p: p.published_at or datetime.min.replace(tzinfo=UTC))
 
     if not posts:
         await _fail_report(sessionmaker, job_id)
@@ -177,7 +186,15 @@ async def analyze_voice_dna(job_id: int) -> None:
     try:
         client = get_llm_client()
         metrics: MetricsJson = compute_metrics(posts)
-        post_analyses = await classify_posts_batch(posts, model=settings.openai_model_mini)
+        post_analyses = (
+            [PostVoiceAnalysis.model_validate(item) for item in saved_analyses]
+            if saved_analyses is not None
+            else await classify_posts_batch(posts, model=settings.openai_model_mini)
+        )
+        if len(post_analyses) != len(posts) or {a.post_id for a in post_analyses} != {
+            p.id for p in posts
+        }:
+            raise ValueError("Saved classifications do not match the report sample")
         deterministic_fields = compute_deterministic_profile_fields(post_analyses)
 
         # style_consistency/structure_consistency go into <metrics> (the tag
@@ -203,7 +220,7 @@ async def analyze_voice_dna(job_id: int) -> None:
         profile.confidence = (profile.style_consistency + profile.structure_consistency) / 2
 
         chart_data = build_chart_data(metrics, post_analyses, profile)
-        chart_summary = ", ".join(chart_data.keys())
+        chart_summary = json.dumps(chart_data, ensure_ascii=False)
 
         sections = await client.generate_report_sections(
             profile=profile.model_dump(),
@@ -217,6 +234,26 @@ async def analyze_voice_dna(job_id: int) -> None:
         # call re-derives its own from a narrower prompt and the two could
         # otherwise disagree on-screen.
         sections.summary.voice_identity = profile.voice_identity
+        # Numeric observations come from the stored sample, never generated prose.
+        n = len(posts)
+        views = [p.views for p in posts if p.views is not None]
+        sections.insights.key_insights = [
+            f"Выборка: {n} публикаций. Средняя длина: {metrics.avg_words:.1f} слова.",
+            f"Стиль: {profile.style_consistency:.1%} — среднее долей наиболее частого регистра и пунктуации.",
+            f"Структура: {profile.structure_consistency:.1%} — среднее долей наиболее частых начала, структуры и завершения.",
+            f"Шаблон {profile.dominant_template}: {profile.template_frequency:.1%} публикаций.",
+            f"Эмодзи: {metrics.emoji_per_100_words:.2f} на 100 слов.",
+            (
+                f"Медиана просмотров: {median(views):g}; известны для {len(views)} из {n} постов."
+                if views
+                else "Просмотры не доступны для этой выборки."
+            ),
+            "Согласованность описывает повторяемость классификаций, а не точность ИИ или качество контента. Влияние стиля на вовлечённость не измерено.",
+        ]
+
+        from worker.voice_evidence import ground_sections
+
+        sections = ground_sections(sections, metrics, post_analyses, profile)
         report_md = render_report_markdown(sections, chart_data, profile)
     except Exception:
         logger.exception("Voice DNA analysis failed for job %s", job_id)

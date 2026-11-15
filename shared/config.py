@@ -4,14 +4,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    default_workspace_id: int | None = None
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # Telegram
     bot_token: str = ""
-    # Публичный @username бота (без @) — нужен дашборду для Telegram Login
-    # Widget (data-telegram-login); сам бот получает его динамически через
-    # bot.get_me() (bot/main.py), но у дашборд-процесса нет live-подключения.
+    # Optional public bot username, retained for deployment compatibility.
     bot_username: str = ""
+    telegram_client_secret: str = ""
+    telegram_client_id: str = ""  # BotFather Login Widget Client ID; defaults to bot ID
     allowed_user_ids: str = ""  # comma-separated telegram_id list, see allowed_user_id_list
     admin_user_id: str = ""  # telegram_id, see admin_user_id_int
     run_mode: str = "polling"  # polling | webhook
@@ -41,13 +42,22 @@ class Settings(BaseSettings):
     collection_cron_hour: int = 9
 
     # Channel Parser + Voice DNA (see TZ_CHANNELS.md)
-    channel_parse_max_posts: int = 200
+    channel_parse_max_posts: int = 1000
     channel_scrape_delay_sec: float = 1.5
     voice_dna_report_language: str = "ru"
     voice_dna_sample_posts: int = 5
     voice_dna_batch_size: int = 8
 
     env: str = "dev"
+    local_admin_auto_login: bool = False
+    outbound_public_dns: bool = False
+    schema_v2_reset: bool = False
+    celery_queue: str = "bnb_v2"
+
+    @property
+    def telegram_login_client_id(self) -> str:
+        value = self.telegram_client_id.strip() or self.bot_token.partition(":")[0]
+        return value if value.isascii() and value.isdigit() and int(value) > 0 else ""
 
     @property
     def allowed_user_id_list(self) -> list[int]:

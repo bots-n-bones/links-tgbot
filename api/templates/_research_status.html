@@ -1,8 +1,9 @@
-{% if report %}
+{% if report and report.status == "done" %}
 <div id="research-result" class="card">
   <div class="markdown-block">{{ report_html|safe }}</div>
   {% if report.sources_json %}
-  <p class="card-meta" style="margin-top: 12px;">Sources found: {{ report.sources_json|length }}</p>
+  <p class="card-meta" style="margin-top: 12px;">Sources found: {{ report.sources_json|length }}. Findings are based on search excerpts; verify details in the original sources.</p>
+  <ul>{% for source in report.sources_json %}<li><a href="{{ source.url }}" target="_blank" rel="noopener">{{ source.title }}</a></li>{% endfor %}</ul>
   {% endif %}
   <div class="card-actions">
     <a class="btn" href="/research/{{ report.id }}/download" download>Download .md</a>
@@ -12,6 +13,8 @@
   </div>
   <div id="add-links-result"></div>
 </div>
+{% elif report and report.status == "failed" %}
+<div id="research-result" class="card"><p>{{ report.error_message or "Research failed." }}</p><button class="btn" hx-post="/links/{{ link_id }}/research" hx-target="#research-result" hx-swap="outerHTML">Retry</button></div>
 {% else %}
 <div id="research-result" class="card" hx-get="/links/{{ link_id }}/research/status" hx-trigger="load delay:3s" hx-swap="outerHTML">
   <p class="card-meta" style="margin: 0;">Researching… writing the report… (usually 30-60 sec)</p>

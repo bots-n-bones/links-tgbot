@@ -18,6 +18,7 @@
 <div class="eyebrow">{{ "Daily digest" if collection.theme == "daily-digest" else "Weekly digest" }}</div>
 <h1>{{ collection.title }}</h1>
 
+<p class="card-meta">Window (UTC): {{ collection.period_start.strftime("%d.%m.%Y %H:%M") }} — {{ collection.period_end.strftime("%d.%m.%Y %H:%M") }}</p>
 <div class="panel">
   {% if collection.articles %}
   <div class="row-list">
@@ -25,7 +26,8 @@
       <div class="row-item">
         <div class="row-main">
           <div class="row-title"><a href="{{ article.url }}" target="_blank" rel="noopener">{{ article.title }}</a></div>
-          {% if article.description %}<p class="row-desc">{{ article.description }}</p>{% endif %}
+          {% if article.published_at %}<p class="card-meta">Published: {{ article.published_at }} · date verified from page metadata</p>{% endif %}
+          {% if article.description %}<div class="row-desc digest-prose">{{ digest_markdown(article.description)|safe }}</div>{% endif %}
         </div>
       </div>
     {% endfor %}

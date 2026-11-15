@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Search</h1>
+<p>{{ results|length }} results for “{{ q }}” in the selected database (up to 30).</p>
+{% for item in results %}
+<article class="card"><span class="card-meta">{{ item.kind }}</span><h2><a href="{{ item.url }}">{{ item.title }}</a></h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ item.text[:600] }}</p></article>
+{% else %}<p>Nothing found. Try a title, a word from the post or a channel name.</p>{% endfor %}
+{% endblock %}

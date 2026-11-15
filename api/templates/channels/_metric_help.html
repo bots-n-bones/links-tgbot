@@ -1,0 +1,13 @@
+{% macro help(key) -%}
+{% set item = metric_help[key] %}
+<span class="metric-help">
+  <button type="button" class="metric-help-trigger" aria-label="How {{ item[0] }} works" aria-describedby="metric-help-{{ key }}" aria-expanded="false">?</button>
+  <span class="metric-help-popup" id="metric-help-{{ key }}" role="tooltip" hidden>
+    <button type="button" class="metric-help-close" aria-label="Close explanation">×</button>
+    <strong class="metric-help-title">{{ item[0] }}</strong>
+    <span class="metric-help-kind">{{ item[1] }}</span>
+    <span class="metric-help-formula">{{ item[2] }}</span>
+    <span class="metric-help-note">{{ item[3] }}</span>
+  </span>
+</span>
+{%- endmacro %}

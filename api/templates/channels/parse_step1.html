@@ -19,7 +19,7 @@
 
     <label for="post_limit">Post limit</label>
     <select id="post_limit" name="post_limit">
-      {% for choice in [10, 25, 50, 100, 200] %}
+      {% for choice in [10, 25, 50, 100, 200, 500, 1000] %}
         <option value="{{ choice }}" {% if form.post_limit == choice %}selected{% endif %}>{{ choice }}</option>
       {% endfor %}
     </select>
@@ -41,13 +41,8 @@
       <input type="checkbox" name="skip_forwards" style="width: auto;" {% if form.skip_forwards %}checked{% endif %}>
       Skip forwarded posts
     </label>
-    <label style="display: flex; align-items: center; gap: 8px; flex-direction: row;">
-      <input type="checkbox" name="collect_urls" style="width: auto;" {% if form.collect_urls %}checked{% endif %}>
-      Add links found in posts to the main Links table
-    </label>
-    <label style="display: flex; align-items: center; gap: 8px; flex-direction: row;">
-      <input type="checkbox" name="collect_commenters" style="width: auto;" {% if form.collect_commenters %}checked{% endif %}>
-      Try to collect commenter usernames (best-effort, often empty)
+    <label style="display:flex;gap:8px;align-items:center;flex-direction:row;">
+      <input type="checkbox" name="only_links" style="width:auto;" {% if form.only_links %}checked{% endif %}> Only posts containing links
     </label>
     <label style="display: flex; align-items: center; gap: 8px; flex-direction: row;">
       <input type="checkbox" name="voice_dna" style="width: auto;" {% if form.voice_dna %}checked{% endif %}>
