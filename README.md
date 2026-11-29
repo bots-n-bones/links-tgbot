@@ -14,29 +14,30 @@ research-отчёты по теме и еженедельные тематиче
 ## Стек
 
 Python 3.12, aiogram 3, FastAPI + Jinja2 + HTMX, Celery + Redis, PostgreSQL 16
-+ pgvector, OpenAI API (LLM/embeddings/web search).
+
+- pgvector, OpenAI API (LLM/embeddings/web search).
 
 ## Локальная разработка
 
 1. Скопируйте `.env.example` в `.env` и заполните `BOT_TOKEN`,
-   `OPENAI_API_KEY`, `ALLOWED_USER_IDS` (свой `telegram_id`, узнать через
-   `@userinfobot`).
+ `OPENAI_API_KEY`, `ALLOWED_USER_IDS` (свой `telegram_id`, узнать через
+ `@userinfobot`).
 2. `docker compose up -d --build` — поднимет Postgres+pgvector, Redis,
-   бота (polling), воркер, Celery Beat и дашборд на `http://localhost:8000`.
+ бота (polling), воркер, Celery Beat и дашборд на `http://localhost:8000`.
 3. Применить миграции: `make migrate` (или
-   `alembic -c db/alembic.ini upgrade head`).
+ `alembic -c db/alembic.ini upgrade head`).
 4. Опционально засеять дашборд синтетическими данными без реального бота:
-   `make seed`.
+ `make seed`.
 5. Тесты: `make test` (нужен запущенный Postgres, `TEST_DATABASE_URL`
-   по умолчанию — `linkcollector_test` на локальном сервере).
+ по умолчанию — `linkcollector_test` на локальном сервере).
 
 ### Настройка бота в BotFather
 
 - `/setprivacy` → выбрать бота → **Disable** — иначе бот не увидит обычные
-  сообщения в группах (только реплаи/упоминания).
+сообщения в группах (только реплаи/упоминания).
 - Добавить бота в целевые групповые чаты вручную (до 10 по ТЗ).
 - Если токен когда-либо публиковался открытым текстом (чат, скриншот,
-  публичный репозиторий) — перевыпустить через `/revoke` в BotFather.
+публичный репозиторий) — перевыпустить через `/revoke` в BotFather.
 
 ### Личный кабинет (Telegram Login Widget)
 
@@ -45,28 +46,28 @@ Python 3.12, aiogram 3, FastAPI + Jinja2 + HTMX, Celery + Redis, PostgreSQL 16
 (см. `TZ.md` / план "Личный кабинет + workspace").
 
 - `SESSION_SECRET_KEY` — сгенерировать один раз и не менять (иначе все
-  сессии инвалидируются): `python -c "import secrets; print(secrets.token_hex(32))"`.
+сессии инвалидируются): `python -c "import secrets; print(secrets.token_hex(32))"`.
 - В BotFather mini app: выбрать бота → **Login Widget** → **Allowed URLs**.
-  Добавить origin сайта (например, `https://bnb-links.srv1681126.hstgr.cloud`)
-  и страницу входа `https://bnb-links.srv1681126.hstgr.cloud/login`.
+Добавить origin сайта (например, `https://bnb-links.srv1681126.hstgr.cloud`)
+и страницу входа `https://bnb-links.srv1681126.hstgr.cloud/login`.
 - `TELEGRAM_CLIENT_ID` — Client ID из этого раздела. Если не задан, приложение
-  использует числовой ID бота из `BOT_TOKEN`.
+использует числовой ID бота из `BOT_TOKEN`.
 - Используется новая библиотека `telegram-login.js` с `scope=profile`.
-  Client Secret для этого варианта входа не нужен. Сервер проверяет JWT по
-  публичным ключам Telegram: RS256, issuer, audience, срок действия и nonce,
-  привязанный к сессии браузера и действующий 10 минут.
+Client Secret для этого варианта входа не нужен. Сервер проверяет JWT по
+публичным ключам Telegram: RS256, issuer, audience, срок действия и nonce,
+привязанный к сессии браузера и действующий 10 минут.
 - `/login/callback` принимает только POST: `id_token` или совместимый
-  подписанный Telegram профиль с nonce браузера. Профиль проверяется по HMAC
-  с `BOT_TOKEN` и сроку действия; вход через query-параметры отключён. В production cookie сессии передаётся
-  только по HTTPS. Изменение протокола не сбрасывает существующие сессии.
+подписанный Telegram профиль с nonce браузера. Профиль проверяется по HMAC
+с `BOT_TOKEN` и сроку действия; вход через query-параметры отключён. В production cookie сессии передаётся
+только по HTTPS. Изменение протокола не сбрасывает существующие сессии.
 - Единственный слой доступа на проде — сессионный логин: nginx Basic Auth
-  снят (дублировал тот же контроль отдельным паролем, только неудобнее) —
-  весь дашборд закрыт `Depends(get_current_workspace_id)` (волна 4 плана),
-  открыты только `/health`, `/changelog` и `/telegram/webhook`.
+снят (дублировал тот же контроль отдельным паролем, только неудобнее) —
+весь дашборд закрыт `Depends(get_current_workspace_id)` (волна 4 плана),
+открыты только `/health`, `/changelog` и `/telegram/webhook`.
 - Бутстрап: первый `ADMIN_USER_ID` автоматически становится owner'ом
-  дефолтного workspace при накатке миграции `c1d2e3f4a5b6` — с него можно
-  выдавать инвайты (`/invite` в боте или кнопка в `/account`) новым
-  участникам без правки `.env`.
+дефолтного workspace при накатке миграции `c1d2e3f4a5b6` — с него можно
+выдавать инвайты (`/invite` в боте или кнопка в `/account`) новым
+участникам без правки `.env`.
 
 ### OpenAI
 
@@ -90,15 +91,15 @@ platform.openai.com/api-keys.
 Если сервер целиком под этот проект и порты 80/443 свободны:
 
 1. **VPS** (Ubuntu, ≥2 GB RAM) с публичным IP и SSH-доступом, **домен**
-   (A-запись → IP VPS).
+ (A-запись → IP VPS).
 2. На сервере: `git clone`, создать `.env` из `.env.example` (реальные
-   ключи, `DASHBOARD_URL=https://ваш-домен`).
+ ключи, `DASHBOARD_URL=https://ваш-домен`).
 3. Поднять с overlay'ем nginx-контейнера (публикует 80/443, монтирует
-   `nginx/nginx.conf`):
-   `docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.nginx.yml up -d --build`.
+ `nginx/nginx.conf`):
+ `docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.nginx.yml up -d --build`.
 4. Выпустить сертификат: `certbot certonly --webroot -w /var/www/certbot -d ваш-домен`,
-   раскомментировать `server { listen 443 ssl; ... }` в `nginx/nginx.conf`,
-   перезапустить nginx-контейнер.
+ раскомментировать `server { listen 443 ssl; ... }` в `nginx/nginx.conf`,
+ перезапустить nginx-контейнер.
 
 ### Вариант B — общий сервер с уже занятым системным nginx (наш случай)
 
@@ -108,42 +109,43 @@ platform.openai.com/api-keys.
 на свободных портах.
 
 1. Убедиться, что домен резолвится на IP сервера (`dig +short домен`), и что
-   выбранные порты (по умолчанию `8010` для api, `8080` для webhook бота)
-   свободны на сервере — при конфликте поменять их в
-   `docker-compose.prod.yml` и в `nginx/bnblinks.conf`.
-2. Склонировать репозиторий, создать `.env` (см. `.env.example`,
-   `DASHBOARD_URL=https://ваш-домен`).
-3. `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`
-   — поднимет `db`/`redis`/`worker`/`beat`/`api`/`bot`, **без** отдельного
-   nginx-сервиса (закомментирован/отсутствует в этом overlay).
-4. Скопировать `nginx/bnblinks.conf` в `/etc/nginx/sites-available/`,
-   поправить домен/порты под себя, включить:
-   `ln -s /etc/nginx/sites-available/bnblinks.conf /etc/nginx/sites-enabled/`.
-5. Выпустить сертификат (не трогая существующие сайты):
-   `certbot certonly --nginx -d ваш-домен`.
-6. `nginx -t && systemctl reload nginx`.
-7. Применить миграции внутри контейнера:
-   `docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api alembic -c db/alembic.ini upgrade head`.
-8. Проверить: `curl https://ваш-домен/health` → `{"status":"ok"}`,
-   `/telegram/webhook` отвечает, `/` редиректит на `/login` (единственный
-   слой доступа — сессионный логин, см. раздел "Личный кабинет" выше).
-9. Личный кабинет: добавить HTTPS-адрес сайта в Allowed URLs в BotFather → Login Widget, зайти на
-   `/login`, проверить, что виджет рендерится и логин работает.
-10. Пройти чек-лист приёмки — TZ.md §16.
+ выбранные порты (по умолчанию `8010` для api, `8080` для webhook бота)
+ свободны на сервере — при конфликте поменять их в
+ `docker-compose.prod.yml` и в `nginx/bnblinks.conf`.
+
+1. Склонировать репозиторий, создать `.env` (см. `.env.example`,
+ `DASHBOARD_URL=https://ваш-домен`).
+2. `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`
+ — поднимет `db`/`redis`/`worker`/`beat`/`api`/`bot`, **без** отдельного
+ nginx-сервиса (закомментирован/отсутствует в этом overlay).
+3. Скопировать `nginx/bnblinks.conf` в `/etc/nginx/sites-available/`,
+ поправить домен/порты под себя, включить:
+ `ln -s /etc/nginx/sites-available/bnblinks.conf /etc/nginx/sites-enabled/`.
+4. Выпустить сертификат (не трогая существующие сайты):
+ `certbot certonly --nginx -d ваш-домен`.
+5. `nginx -t && systemctl reload nginx`.
+6. Применить миграции внутри контейнера:
+ `docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api alembic -c db/alembic.ini upgrade head`.
+7. Проверить: `curl https://ваш-домен/health` → `{"status":"ok"}`,
+ `/telegram/webhook` отвечает, `/` редиректит на `/login` (единственный
+ слой доступа — сессионный логин, см. раздел "Личный кабинет" выше).
+8. Личный кабинет: добавить HTTPS-адрес сайта в Allowed URLs в BotFather → Login Widget, зайти на
+ `/login`, проверить, что виджет рендерится и логин работает.
+9. Пройти чек-лист приёмки — TZ.md §16.
 
 ### Что уже сделано в коде для деплоя
 
 - `bot/main.py` — `RUN_MODE=webhook` регистрирует webhook у Telegram и
-  поднимает aiohttp-сервер на `:8080` внутри контейнера.
+поднимает aiohttp-сервер на `:8080` внутри контейнера.
 - `docker-compose.yml` — `api`/`bot` не публикуют порты наружу по умолчанию
-  (чтобы не конфликтовать с другими проектами на общем сервере) — порты
-  добавляются overlay'ем: `docker-compose.override.yml` (dev, `0.0.0.0:8000`)
-  или `docker-compose.prod.yml` (прод, только `127.0.0.1`).
+(чтобы не конфликтовать с другими проектами на общем сервере) — порты
+добавляются overlay'ем: `docker-compose.override.yml` (dev, `0.0.0.0:8000`)
+или `docker-compose.prod.yml` (прод, только `127.0.0.1`).
 - `nginx/nginx.conf` — шаблон для варианта A (выделенный сервер, свой
-  nginx-контейнер). `nginx/bnblinks.conf` — конкретный конфиг для варианта B
-  (наш реальный сервер, системный nginx, `server_name bnblinks.duckdns.org`).
+nginx-контейнер). `nginx/bnblinks.conf` — конкретный конфиг для варианта B
+(наш реальный сервер, системный nginx, `server_name bnblinks.duckdns.org`).
 - NF-04: при 10+ ошибках подряд в обработке ссылок воркер шлёт алерт
-  `ADMIN_USER_ID` в Telegram (см. `worker/tasks.py::_record_outcome`).
+`ADMIN_USER_ID` в Telegram (см. `worker/tasks.py::_record_outcome`).
 - NF-12: `shared/redact.py` маскирует токено-подобные query-параметры
-  (`token`, `api_key`, `secret` и т.п.) в текстах ошибок fetch перед
-  сохранением/логированием.
+(`token`, `api_key`, `secret` и т.п.) в текстах ошибок fetch перед
+сохранением/логированием.

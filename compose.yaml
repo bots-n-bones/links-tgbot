@@ -1,0 +1,93 @@
+name: bnb-links
+
+# Единственный compose-файл проекта. TLS терминуется на вышестоящем Caddy,
+# локальный Caddy только проксирует уже plain HTTP на контейнеры по меткам.
+x-app: &app
+  build: .
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    # .env удобен для запуска с хоста; внутри compose сервисы адресуются по именам.
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-linkcollector}
+    REDIS_URL: redis://redis:6379/0
+    # Браузер видит HTTPS (сертификат на вышестоящем Caddy).
+    DASHBOARD_URL: https://${CADDY_DOMAIN}
+    # Домен доступен только через VPN: Telegram не сможет дотянуться до вебхука.
+    RUN_MODE: polling
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-linkcollector}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-user} -d ${POSTGRES_DB:-linkcollector}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    <<: *app
+    command: uvicorn api.main:app --host 0.0.0.0 --port 8000
+    networks:
+      - default
+      - caddy-network
+    # Явный http://: вышестоящий Caddy уже снял TLS, локальный не должен
+    # пытаться получить сертификат для внутреннего домена.
+    labels:
+      caddy: http://${CADDY_DOMAIN}
+      caddy.reverse_proxy: "{{upstreams 8000}}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    volumes:
+      - postphotos:/app/data/post-photos
+
+  worker:
+    <<: *app
+    command: celery -A worker.tasks worker --loglevel=info
+    volumes:
+      - postphotos:/app/data/post-photos
+
+  beat:
+    <<: *app
+    command: celery -A worker.tasks beat --loglevel=info
+
+  bot:
+    <<: *app
+    command: python -m bot.main
+
+volumes:
+  pgdata:
+  redisdata:
+  postphotos:
+
+networks:
+  caddy-network:
+    name: caddy-network
+    external: true
