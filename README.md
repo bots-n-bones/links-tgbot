@@ -149,3 +149,15 @@ nginx-контейнер). `nginx/bnblinks.conf` — конкретный кон
 - NF-12: `shared/redact.py` маскирует токено-подобные query-параметры
 (`token`, `api_key`, `secret` и т.п.) в текстах ошибок fetch перед
 сохранением/логированием.
+## Local web preview without a database
+
+From the repository root, install the Python dependencies and run:
+
+```sh
+python -m pip install -e .
+python -m scripts.local_preview
+```
+
+Open [the local preview](http://127.0.0.1:8000/links). The preview uses empty
+lists and a local profile. Saving, background processing and Telegram login
+require the full application stack.
