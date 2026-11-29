@@ -27,3 +27,15 @@ def _test_env(monkeypatch):
     config_module.get_settings.cache_clear()
     db_session_module.get_engine.cache_clear()
     db_session_module.get_sessionmaker.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def fixture_public_dns(monkeypatch):
+    """HTTP is mocked; fixture DNS must not depend on the execution host proxy."""
+    import socket
+    original = socket.getaddrinfo
+    def resolve(host, port, *args, **kwargs):
+        if host in {'example.com', 't.me'}:
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.216.34', port))]
+        return original(host, port, *args, **kwargs)
+    monkeypatch.setattr(socket, 'getaddrinfo', resolve)

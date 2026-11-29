@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Post #{{ post.id }} — Nova-260{% endblock %}
+{% block content %}
+<a href="/posts" class="back-link">← Posts</a>
+<h1>{{ post.title or post.summary or "Saved post" }}</h1>
+{% if post.chat_title %}<p class="card-meta">{{ post.chat_title }}</p>{% endif %}
+<div class="card">
+  <p class="card-meta">Saved at (UTC): {{ post.created_at.strftime('%b %d, %Y %H:%M') }} · {{ post.status }}</p>
+  <p class="card-meta">Published at: {{ post.source.published_at or "Unknown — source did not provide a publication date" }}</p>
+  {% if post.photo_url %}<img src="{{ post.photo_url }}" alt="Post attachment" style="max-width:100%;">{% endif %}
+  <p style="white-space:pre-wrap;overflow-wrap:anywhere;">{{ post.text }}</p>
+  <p class="card-meta">Source: {{ post.source.source_type }}{% if post.source.sender_name %} · {{ post.source.sender_name }}{% endif %}{% if post.post_url and not post.post_url.startswith("/posts/") %} · <a href="{{ post.post_url }}" target="_blank" rel="noopener">Original message</a>{% endif %}</p>
+  {% if post.summary %}<h2>Summary</h2><p>{{ post.summary }}</p>{% endif %}
+  {% include "_post_taxonomy.html" %}
+  {% for link in post.links %}<p><a href="/links/{{ post.id }}/{{ link.key }}">{{ link.title or link.url }}</a></p>{% endfor %}
+  {% if post.error_message %}<p role="alert">{{ post.error_message }}</p>{% endif %}
+  {% if post.status in ['failed','partial'] %}<button class="btn" onclick="fetch('/api/posts/{{ post.id }}/retry', {method:'POST'}).then(r=>{if(r.ok)location.reload();else r.json().then(e=>showUIError(e.detail))})">Retry processing</button>{% endif %}
+</div>
+{% endblock %}

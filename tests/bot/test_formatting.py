@@ -1,10 +1,10 @@
 from bot.formatting import format_link_list_html, format_qa_reply_html
-from db.models import Link, LinkStatus
+from db.repository import LinkView as Link
 from worker.rag import MatchedLink, QAResult
 
 
 def _link(url: str, title: str | None) -> Link:
-    return Link(url=url, normalized_url=url, url_hash=url, title=title, status=LinkStatus.done)
+    return Link(post_id=1, link_key='test', document={'url':url,'title':title,'status':'done'})
 
 
 def test_format_qa_reply_html_wraps_markdown_title_as_link():

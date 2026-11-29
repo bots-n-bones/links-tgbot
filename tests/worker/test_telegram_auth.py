@@ -1,60 +1,88 @@
-import hashlib
-import hmac
 import time
 
-from shared.telegram_auth import verify_telegram_login
+import jwt
+import pytest
 
-BOT_TOKEN = "123456:test-bot-token"
-
-
-def _sign(payload: dict, bot_token: str = BOT_TOKEN) -> dict:
-    data_check_string = "\n".join(f"{k}={payload[k]}" for k in sorted(payload))
-    secret_key = hashlib.sha256(bot_token.encode()).digest()
-    signed = dict(payload)
-    signed["hash"] = hmac.new(
-        secret_key, data_check_string.encode(), hashlib.sha256
-    ).hexdigest()
-    return signed
+from shared import telegram_auth
+from tests.telegram_login_helpers import PUBLIC_JWK, signed_token
 
 
-def _payload(**overrides) -> dict:
-    base = {
-        "id": "12345",
-        "first_name": "Test",
-        "username": "testuser",
-        "auth_date": str(int(time.time())),
-    }
-    base.update(overrides)
-    return base
+@pytest.fixture(autouse=True)
+def signing_key(monkeypatch):
+    monkeypatch.setattr(
+        telegram_auth._jwks_client, "get_signing_key_from_jwt", lambda _: PUBLIC_JWK
+    )
 
 
-def test_valid_signature_passes():
-    signed = _sign(_payload())
-    assert verify_telegram_login(signed, BOT_TOKEN) is True
+def test_valid_telegram_token():
+    claims = telegram_auth.verify_telegram_id_token(signed_token(), "999999", "test-nonce")
+    assert claims["id"] == 555555
 
 
-def test_tampered_field_fails():
-    signed = _sign(_payload())
-    signed["id"] = "99999"
-    assert verify_telegram_login(signed, BOT_TOKEN) is False
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"aud": "other-bot"},
+        {"iss": "https://attacker.invalid"},
+        {"exp": int(time.time()) - 100},
+        {"iat": int(time.time()) + 100},
+        {"nonce": "other-browser"},
+        {"id": -1},
+        {"id": True},
+        {"id": 1.2},
+        {"id": "not-a-number"},
+        {"id": 2**63},
+        {"nonce": None},
+        {"sub": None},
+    ],
+)
+def test_invalid_claims_rejected(overrides):
+    with pytest.raises(jwt.InvalidTokenError):
+        telegram_auth.verify_telegram_id_token(signed_token(**overrides), "999999", "test-nonce")
 
 
-def test_wrong_bot_token_fails():
-    signed = _sign(_payload(), bot_token="other-token")
-    assert verify_telegram_login(signed, BOT_TOKEN) is False
+def test_tampered_signature_rejected():
+    token = signed_token()
+    header, body, signature = token.split(".")
+    # Alter the first signature byte, not unused base64 padding bits.
+    signature = ("A" if signature[0] != "A" else "B") + signature[1:]
+    with pytest.raises(jwt.InvalidTokenError):
+        telegram_auth.verify_telegram_id_token(
+            f"{header}.{body}.{signature}", "999999", "test-nonce"
+        )
 
 
-def test_missing_hash_fails():
-    payload = _payload()
-    assert verify_telegram_login(payload, BOT_TOKEN) is False
+def test_hmac_token_rejected():
+    token = jwt.encode({"id": 555555}, "x" * 32, algorithm="HS256", headers={"kid": "test"})
+    with pytest.raises(jwt.InvalidTokenError):
+        telegram_auth.verify_telegram_id_token(token, "999999", "test-nonce")
 
 
-def test_stale_auth_date_fails():
-    stale = _sign(_payload(auth_date=str(int(time.time()) - 90000)))
-    assert verify_telegram_login(stale, BOT_TOKEN) is False
+def test_missing_nonce_rejected():
+    claims = jwt.decode(signed_token(), options={"verify_signature": False})
+    del claims["nonce"]
+    from tests.telegram_login_helpers import PRIVATE_KEY
+
+    token = jwt.encode(claims, PRIVATE_KEY, algorithm="RS256", headers={"kid": "test"})
+    with pytest.raises(jwt.InvalidTokenError):
+        telegram_auth.verify_telegram_id_token(token, "999999", "test-nonce")
 
 
-def test_missing_auth_date_fails():
-    payload = {"id": "12345", "first_name": "Test"}
-    signed = _sign(payload)
-    assert verify_telegram_login(signed, BOT_TOKEN) is False
+def test_subject_used_when_id_claim_is_absent():
+    from tests.telegram_login_helpers import PRIVATE_KEY
+
+    claims = jwt.decode(signed_token(), options={"verify_signature": False})
+    del claims["id"]
+    token = jwt.encode(claims, PRIVATE_KEY, algorithm="RS256", headers={"kid": "test"})
+    verified = telegram_auth.verify_telegram_id_token(token, "999999", "test-nonce")
+    assert verified["id"] == int(claims["sub"])
+
+
+def test_non_numeric_subject_without_id_is_rejected():
+    from tests.telegram_login_helpers import PRIVATE_KEY
+
+    claims = jwt.decode(signed_token(sub="not-a-telegram-id"), options={"verify_signature": False})
+    del claims["id"]
+    token = jwt.encode(claims, PRIVATE_KEY, algorithm="RS256", headers={"kid": "test"})
+    with pytest.raises(jwt.InvalidTokenError):
+        telegram_auth.verify_telegram_id_token(token, "999999", "test-nonce")

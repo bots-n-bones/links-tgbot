@@ -1,10 +1,13 @@
 import hashlib
+import html
+import re
 from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 
 from api.changelog import CURRENT_VERSION
-from worker.llm import AREA_CHOICES
+from api.metric_help import METRIC_HELP
+from shared.taxonomy import AREA_CHOICES, AREA_LABELS
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
@@ -33,9 +36,9 @@ def clicks_label(count: int) -> str:
 _AREA_COLOR_MAP = {
     "ai": "--cyan",
     "design": "--lilac",
-    "coding": "--yellow",
-    "tech": "--green",
-    "business": "--peach",
+    "development": "--yellow",
+    "marketing": "--green",
+    "product-business": "--peach",
     "other": "--text-faint",
 }
 
@@ -50,3 +53,48 @@ templates.env.globals["clicks_label"] = clicks_label
 templates.env.globals["current_version"] = CURRENT_VERSION
 templates.env.globals["area_choices"] = AREA_CHOICES
 templates.env.globals["swatch_colors"] = _TAG_COLOR_VARS
+
+templates.env.globals["area_label"] = lambda area: AREA_LABELS.get(area, area or "Other")
+
+templates.env.globals["metric_help"] = METRIC_HELP
+
+
+def digest_markdown(value: str) -> str:
+    """Render the small Markdown subset used by generated digest descriptions."""
+    def inline(raw: str) -> str:
+        escaped = html.escape(raw)
+        escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
+        return re.sub(
+            r"\[([^\]]+)\]\((https?://[^\s)]+)\)",
+            lambda match: f'<a href="{html.escape(html.unescape(match.group(2)), quote=True)}" target="_blank" rel="noopener">{match.group(1)}</a>',
+            escaped,
+        )
+
+    result: list[str] = []
+    list_kind: str | None = None
+    for raw in value.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        numbered = re.match(r"^\d+\.\s+(.+)$", line)
+        bullet = re.match(r"^[-*]\s+(.+)$", line)
+        if numbered or bullet:
+            kind = "ol" if numbered else "ul"
+            if list_kind != kind:
+                if list_kind:
+                    result.append(f"</{list_kind}>")
+                result.append(f"<{kind}>")
+                list_kind = kind
+            result.append(f"<li>{inline((numbered or bullet).group(1))}</li>")
+            continue
+        if list_kind:
+            result.append(f"</{list_kind}>")
+            list_kind = None
+        if line:
+            result.append(f"<p>{inline(line)}</p>")
+    if list_kind:
+        result.append(f"</{list_kind}>")
+    return "".join(result)
+
+
+templates.env.globals["digest_markdown"] = digest_markdown

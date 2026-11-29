@@ -83,8 +83,8 @@
   var GRID_SIZE = 20;
   var COLS = canvas ? Math.floor(canvas.width / GRID_SIZE) : 0;
   var ROWS = canvas ? Math.floor(canvas.height / GRID_SIZE) : 0;
-  var MIN_TICK_MS = 90;
-  var MAX_TICK_MS = 260;
+  var MIN_TICK_MS = 110;
+  var MAX_TICK_MS = 300;
 
   var snake = [
     { x: 6, y: 5 },
@@ -138,7 +138,10 @@
 
   function tickIntervalMs() {
     var pct = Math.max(0, Math.min(100, state.progressPct));
-    return MAX_TICK_MS - (pct / 100) * (MAX_TICK_MS - MIN_TICK_MS);
+    // Ease in late so the snake stays calm during the first half of a parse.
+    var progress = pct / 100;
+    var easedProgress = progress * progress;
+    return MAX_TICK_MS - easedProgress * (MAX_TICK_MS - MIN_TICK_MS);
   }
 
   function tickSnake() {
@@ -173,7 +176,7 @@
     ctx.font = (GRID_SIZE - 2) + "px serif";
     ctx.fillText("🍎", food.x * GRID_SIZE + 1, food.y * GRID_SIZE + GRID_SIZE - 3);
 
-    ctx.fillStyle = "#ff5c45"; // --accent
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--moss").trim();
     snake.forEach(function (segment, i) {
       var pad = i === 0 ? 1 : 2;
       ctx.fillRect(
@@ -185,7 +188,7 @@
     });
 
     ctx.font = "14px monospace";
-    ctx.fillStyle = "#f4f2ec"; // --text
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--ink").trim();
     ctx.fillText("Score: " + score, 8, 16);
   }
 

@@ -1,0 +1,6 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const source=fs.readFileSync('api/static/js/ui.js','utf8');
+let scheduled, calls=0, replacements=0, editor=false;
+const context={setTimeout:fn=>{scheduled=fn;return 1},clearTimeout(){},location:{pathname:'/links',href:'https://example.test/links?tag=x'},document:{hidden:false,querySelector(selector){return selector.includes('.edit-form')?editor?{}:null:{replaceWith(){replacements++}}}},fetch:async url=>{calls++;return url==='/api/posts'?{ok:true,json:async()=>[{id:calls<4?1:2,status:'done'}]}:{ok:true,text:async()=>'<div>new</div>'}},DOMParser:class{parseFromString(){return{querySelector:selector=>selector==='#material-last-saved'?null:({})}}},htmx:{process(){}}};
+vm.runInNewContext(source.slice(source.indexOf('let processingTimer;'),source.indexOf("document.body.addEventListener('materialAdded'"))+'\nrefreshProcessing();',context);
+(async()=>{await scheduled();assert.equal(replacements,1);await scheduled();assert.equal(replacements,1);await scheduled();assert.equal(replacements,2);editor=true;await scheduled();assert.equal(replacements,2);editor=false;await scheduled();assert.ok(scheduled);console.log('Idle polling continues, bot additions refresh, edits remain protected.');})().catch(error=>{console.error(error);process.exitCode=1});

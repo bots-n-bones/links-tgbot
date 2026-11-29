@@ -3,7 +3,8 @@
 import csv
 import io
 
-from db.models import Link, Post
+from db.models import Post
+from db.repository import LinkView as Link
 
 LINK_COLUMNS = [
     "id",
@@ -26,7 +27,7 @@ POST_COLUMNS = [
     "summary",
     "area",
     "tags",
-    "link_ids",
+    "links",
     "created_at",
 ]
 
@@ -38,7 +39,7 @@ def _link_row(link: Link) -> dict:
         "url": link.url,
         "description": link.description or "",
         "area": link.area or "",
-        "tags": ", ".join(t.name for t in link.tags),
+        "tags": ", ".join(link.tags or []),
         "usefulness_score": link.usefulness_score if link.usefulness_score is not None else "",
         "click_count": link.click_count,
         "priority_score": link.priority_score,
@@ -50,12 +51,12 @@ def _post_row(post: Post) -> dict:
     return {
         "id": post.id,
         "post_url": post.post_url or "",
-        "chat_title": post.chat_title or "",
+        "chat_title": post.source.get('chat_title') or "",
         "text": post.text or "",
         "summary": post.summary or "",
         "area": post.area or "",
-        "tags": ", ".join(t.name for t in post.tags),
-        "link_ids": ", ".join(str(i) for i in (post.link_ids or [])),
+        "tags": ", ".join(post.tags or []),
+        "links": ", ".join(link['url'] for link in post.links),
         "created_at": post.created_at.isoformat() if post.created_at else "",
     }
 

@@ -5,7 +5,7 @@ from worker.stylometry import compute_metrics
 
 
 def _post(text: str, **kwargs) -> ChannelParsedPost:
-    defaults = dict(job_id=1, message_id=1, post_url="https://t.me/x/1")
+    defaults = dict(message_id=1, post_url="https://t.me/x/1")
     defaults.update(kwargs)
     return ChannelParsedPost(text=text, **defaults)
 
@@ -106,3 +106,64 @@ def test_empty_post_list_does_not_crash():
     assert metrics.avg_words == 0.0
     assert metrics.vsr_score == 0.0
     assert metrics.top_words == []
+
+
+def test_sentence_length_excludes_urls_and_list_numbering_without_layout_boundaries():
+    metrics = compute_metrics(
+        [
+            _post(
+                "Полезная ссылка https://example.com/a.b\n\n1. Первый полезный пункт\n2. Второй короткий пункт"
+            )
+        ]
+    )
+    assert metrics.post_sentence_avgs == [8.0]
+    assert metrics.post_word_counts == [8]
+
+
+def test_sentences_preserve_abbreviations_initials_and_decimals():
+    from worker.stylometry import _split_sentences
+
+    sentences = _split_sentences(
+        "А. С. Пушкин жил в г. Москве. Версия 3.14 работает. Это пример, т.е. пояснение."
+    )
+    assert len(sentences) == 3
+    assert "3.14" in sentences[1]
+
+
+def test_wrapped_lines_not_counted_as_separate_sentences():
+    metrics = compute_metrics([_post("Эта строка\nпродолжается здесь. Следующее предложение.")])
+    assert metrics.post_sentence_avgs == [3.0]
+
+
+def test_standalone_emoji_bullets_do_not_create_sentences():
+    metrics = compute_metrics([_post('Первый пункт\n➖\nВторой полезный пункт\n▫️\nТретий пункт')])
+    assert metrics.post_sentence_avgs == [7.0]
+
+
+def test_sentence_boundary_after_abbreviation_and_without_spaces():
+    from worker.stylometry import _split_sentences
+
+    assert len(_split_sentences("Цена 3.14 руб. Это тест.")) == 2
+    assert len(_split_sentences("Привет!Как дела?Хорошо…Спасибо.")) == 4
+
+
+def test_hyphenated_words_are_single_words():
+    from worker.stylometry import _words
+
+    assert _words("Кто-то сделал по-новому.") == ["Кто-то", "сделал", "по-новому"]
+
+
+def test_long_punctuationless_post_is_one_sentence():
+    metrics = compute_metrics([_post(" ".join(["слово"] * 182))])
+    assert metrics.post_sentence_avgs == [182.0]
+    assert metrics.avg_sentences == 1.0
+
+
+def test_sentence_average_uses_actual_sentences_including_final_fragment():
+    metrics = compute_metrics([_post("Первое предложение.\n\nВторое длиннее на два слова! Последний фрагмент")])
+    assert metrics.post_sentence_avgs == [3.0]
+
+
+def test_compound_emoji_counts_visible_sequences_once():
+    from worker.stylometry import _EMOJI_RE
+    assert _EMOJI_RE.findall('👨‍👩‍👧‍👦 👍🏽 🇦🇲 1️⃣ 😊') == ['👨‍👩‍👧‍👦', '👍🏽', '🇦🇲', '1️⃣', '😊']

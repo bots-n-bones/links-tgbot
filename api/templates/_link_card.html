@@ -1,38 +1,33 @@
 {% set post = (posts_by_link|default({})).get(link.id) %}
-<tr id="link-{{ link.id }}">
-  <td class="col-title">
-    <a href="/links/{{ link.id }}/visit" target="_blank" rel="noopener">{{ link.title or link.url }}</a>
+<tr id="link-{{ link.dom_id }}">
+  <td class="col-title" data-label="Title">
+    <a href="/links/{{ link.id }}/visit" target="_blank" rel="noopener" title="{{ link.title or link.url }}">{{ link.title or link.url }}</a>
     {% if link.click_count >= 3 %}<span class="badge">Popular</span>{% endif %}
     <div class="row-meta">{{ link.domain or '' }}</div>
   </td>
-  <td class="col-desc">{{ link.description or '' }}</td>
-  <td class="col-tags">
+  <td class="col-desc" data-label="Description">{% if link.description %}{{ link.description }}{% else %}<span class="row-meta">{{ 'Content unavailable' if post and post.status in ['partial', 'failed'] else 'No description available' }}</span>{% endif %}</td>
+  <td class="col-tags" data-label="Tags">
     <div class="tags">
-      {% for t in link.tags %}<span class="tag" style="--tag-color: var({{ tag_color(t.name) }});">{{ t.name }}</span>{% endfor %}
+      {% for t in link.tags %}<a class="tag" href="{{ tag_url(t.name) }}" style="--tag-color: var({{ tag_color(t.name) }});">{{ t.name }}</a>{% endfor %}
     </div>
   </td>
-  <td class="col-area">
-    {% if link.area %}<span class="tag" style="--tag-color: var({{ area_color(link.area) }});">{{ link.area }}</span>{% endif %}
+  <td class="col-area" data-label="Area">
+    {% if link.area %}<span class="tag" style="--tag-color: var({{ area_color(link.area) }});">{{ area_label(link.area) }}</span>{% endif %}
   </td>
-  <td class="col-priority">
+  <td class="col-priority" data-label="Priority">
     {% set priority_color = {"low": "--peach", "normal": "--text-faint", "high": "--green"}[link.manual_priority.value] %}
-    <select class="priority-select" style="--tag-color: var({{ priority_color }});"
-            hx-patch="/api/links/{{ link.id }}/priority" hx-trigger="change" hx-target="#link-{{ link.id }}" hx-swap="outerHTML">
+    <select name="priority" aria-label="Manual priority" title="Your priority: High, Normal or Low. Used for sorting; separate from the AI usefulness estimate." class="priority-select" style="--tag-color: var({{ priority_color }});"
+            hx-patch="/api/links/{{ link.id }}/priority" hx-trigger="change" hx-target="#link-{{ link.dom_id }}" hx-swap="outerHTML">
       {% for choice in ["low", "normal", "high"] %}
         <option value="{{ choice }}" {% if link.manual_priority.value == choice %}selected{% endif %}>{{ choice|capitalize }}</option>
       {% endfor %}
     </select>
   </td>
-  <td class="col-tested">
-    <input type="checkbox" class="tested-checkbox" {% if link.is_tested %}checked{% endif %}
-           hx-patch="/api/links/{{ link.id }}/tested" hx-trigger="change" hx-target="#link-{{ link.id }}" hx-swap="outerHTML"
-           name="tested">
+  <td class="col-date" data-label="Last saved">{{ link.created_at.strftime('%b %d, %Y') }}</td>
+  <td class="col-post" data-label="Post Link">
+    <a class="btn" href="/posts/{{ link.id.split('/')[0] }}">View post</a>
   </td>
-  <td class="col-date">{{ link.created_at.strftime('%b %d, %Y') }}</td>
-  <td class="col-post">
-    {% if post %}<a class="btn" href="{{ post.post_url }}" target="_blank" rel="noopener">Post Link</a>{% endif %}
-  </td>
-  <td class="col-usefulness">
+  <td class="col-usefulness" data-label="Usefulness">
     {% if link.usefulness_score is not none %}
       {% set b = link.usefulness_breakdown or {} %}
       <span class="score-badge">
@@ -44,11 +39,12 @@
       </span>
     {% endif %}
   </td>
-  <td class="col-actions">
+  <td class="col-actions" data-label="Actions">
     <div class="col-actions-stack">
-      <a class="btn" href="/links/{{ link.id }}">View</a>
-      <button class="btn" hx-get="/links/{{ link.id }}/edit-form" hx-target="#link-{{ link.id }}" hx-swap="outerHTML">Edit</button>
-      <button class="btn" hx-patch="/api/links/{{ link.id }}/hide?hidden=true" hx-target="#link-{{ link.id }}" hx-swap="outerHTML">Hide</button>
+      <a class="btn" href="/links/{{ link.id }}?back={{ request.url.query|urlencode }}">View</a>
+      <a class="btn" href="/links/{{ link.id }}#research">Research</a>
+      <button class="btn" hx-get="/links/{{ link.id }}/edit-form" hx-target="#link-{{ link.dom_id }}" hx-swap="outerHTML">Edit</button>
+      <button class="btn" hx-patch="/api/links/{{ link.id }}/hide?hidden=true" hx-target="#link-{{ link.dom_id }}" hx-swap="outerHTML">Hide</button>
     </div>
   </td>
 </tr>

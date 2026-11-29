@@ -37,14 +37,11 @@ def _stub_post_enqueue(monkeypatch):
     """group.py/private.py enqueue'ят Post-обработку — по умолчанию не даём
     тестам реально стучаться в Celery/Redis; тесты, которым важно проверить
     сам факт enqueue, переопределяют это monkeypatch'ем."""
-    import bot.handlers.group as group_module
-    import bot.handlers.private as private_module
-
-    monkeypatch.setattr(group_module, "enqueue_post_processing", lambda payload, **kw: None)
-    monkeypatch.setattr(private_module, "enqueue_post_processing", lambda payload, **kw: None)
+    from worker.tasks import process_post_task
+    monkeypatch.setattr(process_post_task, 'delay', lambda *args, **kw: None)
 
 
-@pytest_asyncio.fixture(autouse=True)
+@pytest_asyncio.fixture
 async def _default_workspace(db_session) -> Workspace:
     """resolve_workspace_id/get_default_workspace_id (bot/access.py,
     shared/workspace.py) требуют хотя бы один workspace в БД — большинству

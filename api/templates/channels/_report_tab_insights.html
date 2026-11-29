@@ -1,6 +1,6 @@
 <div class="chart-grid">
-  <div class="chart-card"><canvas data-chart-id="chart_emoji_gauges"></canvas></div>
-  <div class="chart-card"><canvas data-chart-id="chart_persona_bars"></canvas></div>
+  <div class="chart-card"><h4 class="metric-chart-heading">Emoji {{ help("emoji") }}</h4><div class="metric-chart-plot"><canvas data-chart-id="chart_emoji_gauges"></canvas></div></div>
+  <div class="chart-card"><h4 class="metric-chart-heading">Persona markers {{ help("persona") }}</h4><div class="metric-chart-plot"><canvas data-chart-id="chart_persona_bars"></canvas></div></div>
 </div>
 
 <div class="report-prose">
@@ -8,7 +8,7 @@
   <ul class="insight-list">
     {% for insight in sections.insights.key_insights %}<li>{{ insight }}</li>{% endfor %}
   </ul>
-  <h4>Hidden patterns</h4>
+  <h4>Interpretations — hypotheses</h4>
   <ul class="insight-list">
     {% for pattern in sections.insights.hidden_patterns %}<li>{{ pattern }}</li>{% endfor %}
   </ul>
@@ -24,7 +24,7 @@
     <p class="report-prose">{{ sections.insights.under_the_hood.structural_habits }}</p>
   </div>
   <div class="card">
-    <p class="card-title">Cognitive patterns</p>
+    <p class="card-title">Possible patterns — hypotheses</p>
     <p class="report-prose">{{ sections.insights.under_the_hood.cognitive_patterns }}</p>
   </div>
   <div class="card">

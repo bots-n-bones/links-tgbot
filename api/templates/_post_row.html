@@ -1,20 +1,23 @@
-{% set is_public = "/c/" not in post.post_url %}
+{% set is_public = post.is_public %}
 <tr id="post-{{ post.id }}">
   <td class="col-title">
-    <a href="{{ post.post_url }}" target="_blank" rel="noopener">{{ post.chat_title or "Post" }}</a>
+    <a href="/posts/{{ post.id }}">{{ post.title or post.summary or "Saved post" }}</a>
+    {% if post.chat_title %}<div class="row-meta">{{ post.chat_title }}</div>{% endif %}
+    {% if post.post_url %}<div class="row-meta"><a href="{{ post.post_url }}" target="_blank" rel="noopener">Original in Telegram ↗</a></div>{% endif %}
     {% if post.link_ids %}<div class="row-meta">{{ post.link_ids|length }} link{{ "s" if post.link_ids|length != 1 else "" }}</div>{% endif %}
   </td>
   <td class="col-date">{{ post.created_at.strftime('%b %d, %Y') }}</td>
-  <td class="col-desc">{{ post.text or post.summary or "" }}</td>
+  <td class="col-desc">{{ post.text or post.summary or "" }}<div class="row-meta" data-post-status="{{ post.status }}">{{ post.status }}{% if post.error_message %} · {{ post.error_message }}{% endif %}</div></td>
   <td class="col-tags">
     <div class="tags">
-      {% for t in post.tags %}<span class="tag" style="--tag-color: var({{ tag_color(t.name) }});">{{ t.name }}</span>{% endfor %}
+      {% for t in post.tags %}<a class="tag" href="{{ tag_url(t.name) }}" style="--tag-color: var({{ tag_color(t.name) }});">{{ t.name }}</a>{% endfor %}
     </div>
   </td>
   <td class="col-area">
-    {% if post.area %}<span class="tag" style="--tag-color: var({{ area_color(post.area) }});">{{ post.area }}</span>{% endif %}
+    {% if post.area %}<span class="tag" style="--tag-color: var({{ area_color(post.area) }});">{{ area_label(post.area) }}</span>{% endif %}
   </td>
   <td class="col-actions">
+    <a class="btn" href="/posts/{{ post.id }}#post-taxonomy">Edit tags</a>
     <button class="btn" onclick="document.getElementById('preview-{{ post.id }}').showModal()">Preview post</button>
     <button class="btn" hx-patch="/api/posts/{{ post.id }}/hide?hidden=true" hx-target="#post-{{ post.id }}" hx-swap="outerHTML">Hide</button>
     <dialog id="preview-{{ post.id }}" class="preview-dialog">
@@ -28,7 +31,7 @@
         <div class="card" style="margin: 16px;">
           {% if post.photo_url %}<img src="{{ post.photo_url }}" alt="" style="max-width: 100%; border-radius: 8px; margin-bottom: 12px;">{% endif %}
           <p style="margin: 0 0 12px; white-space: pre-wrap;">{{ post.text or "No text." }}</p>
-          <a class="btn" href="{{ post.post_url }}" target="_blank" rel="noopener">Open in Telegram</a>
+          <a class="btn" href="{{ post.post_url }}" target="_blank" rel="noopener">{{ "Open in Telegram" if post.is_public else "View post" }}</a>
         </div>
       {% endif %}
     </dialog>

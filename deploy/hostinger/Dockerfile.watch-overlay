@@ -1,0 +1,8 @@
+ARG BASE_IMAGE=bnb-links-app:no-manual-api
+FROM ${BASE_IMAGE}
+COPY worker/channel_watches.py worker/channel_watches.py
+COPY worker/channel_scraper.py worker/channel_scraper.py
+COPY worker/tasks.py worker/tasks.py
+COPY api/v2.py api/v2.py
+COPY api/templates/channels/index.html api/templates/channels/index.html
+COPY scripts/check_channel_watches.py scripts/check_channel_watches.py

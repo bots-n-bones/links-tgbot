@@ -98,7 +98,7 @@
 | Поле | Тип | Default | Описание |
 |------|-----|---------|----------|
 | `channel_input` | string, required | — | `https://t.me/channel`, `@channel`, `t.me/s/channel` |
-| `post_limit` | int | 50 | 10 / 25 / 50 / 100 / custom (max 200) |
+| `post_limit` | int | 50 | 10 / 25 / 50 / 100 / 200 / 500 / 1000 (max configurable) |
 | `date_from` | date, optional | null | Фильтр: посты после даты |
 | `date_to` | date, optional | null | Фильтр: посты до даты |
 | `text_only` | bool | false | Исключить посты без текста (media-only) |
@@ -764,7 +764,7 @@ post_url, published_at, text, views, reactions_total, comments_count, word_count
 Добавить поля:
 
 ```python
-channel_parse_max_posts: int = 200
+channel_parse_max_posts: int = 1000
 channel_scrape_delay_sec: float = 1.5
 voice_dna_report_language: str = "ru"
 voice_dna_sample_posts: int = 5
@@ -774,7 +774,7 @@ voice_dna_batch_size: int = 8
 ### 12.2. `.env.example`
 
 ```
-CHANNEL_PARSE_MAX_POSTS=200
+CHANNEL_PARSE_MAX_POSTS=1000
 CHANNEL_SCRAPE_DELAY_SEC=1.5
 VOICE_DNA_REPORT_LANGUAGE=ru
 ```

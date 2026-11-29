@@ -1,0 +1,14 @@
+{% if report.status == 'done' and sections %}
+<style>
+:root{--cyan:#00a9b4;--yellow:#b29400;--lilac:#8b5cf6;--green:#16a34a;--peach:#ed785c;--text-muted:#71717a;--border:#e4e4e7}
+[data-theme=night]{--cyan:#00c9cf;--yellow:#f4d941;--lilac:#c8c2e8;--green:#49f7a5;--peach:#f8957b;--text-muted:#aaa5ac;--border:#383733}
+.chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.chart-card{position:relative;height:280px;min-width:0;border:1px solid var(--line);padding:16px;border-radius:12px}.report-prose{margin:20px 0}.report-prose p{white-space:normal}.under-the-hood-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}@media(max-width:650px){.chart-grid,.under-the-hood-grid{grid-template-columns:1fr}}
+</style>
+<h3>Summary</h3>{% include 'channels/_report_tab_summary.html' %}
+<h3>Structure</h3>{% include 'channels/_report_tab_structure.html' %}
+<h3>Content</h3>{% include 'channels/_report_tab_content.html' %}
+<h3>Insights</h3>{% include 'channels/_report_tab_insights.html' %}
+<script id="chart-data" type="application/json">{{ chart_data|tojson }}</script>
+<script src="/static/vendor/chart.umd.min.js" defer></script>
+<script src="/static/js/voice-dna-charts.js" defer></script>
+{% endif %}

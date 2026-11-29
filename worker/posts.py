@@ -1,197 +1,193 @@
-"""Обработка постов из групповых чатов (F: вкладка Posts) — сохраняем каждое
-сообщение (со ссылками или без), классифицируем через LLM (summary/tags/area).
-Ссылки внутри поста по-прежнему идут по обычному link-пайплайну отдельно —
-здесь только пытаемся сослаться на уже созданные Link по url_hash."""
+"""Single resumable pipeline: claim a post, enrich nested links, then classify it."""
 
-import logging
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from pathlib import Path
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from urllib.parse import urlsplit
+from uuid import uuid4
 
-from aiogram import Bot
 from sqlalchemy import select
 
-from db.models import Link, Post, PostTag, Tag
+from db.models import Post
 from db.session import get_sessionmaker
-from shared.attribution import resolve_user_id_by_telegram
+from shared.access import Scope
 from shared.config import get_settings
+from shared.redact import redact_text
 from shared.tag_normalizer import normalize_tags
-from shared.telegram_throttle import send_message_throttled
-from shared.url_normalizer import normalize_url, url_hash
+from shared.taxonomy import SEED_TAGS
 from worker.embeddings import get_embedding_client
+from worker.fetcher import fetch_metadata
 from worker.llm import get_llm_client, normalize_area
-from worker.priority import compute_priority_score
-
-logger = logging.getLogger(__name__)
-
-PHOTO_DIR = Path("api/static/posts")
 
 
-@dataclass
-class PostResult:
-    post_id: int
-    is_new: bool
-    area: str | None
-    tags: list[str]
-    link_count: int
-    post_url: str | None = None
-    link_summaries: list[str] = field(default_factory=list)
+async def fetch_page(url):
+    if get_settings().is_test:
+        return SimpleNamespace(
+            title=urlsplit(url).hostname,
+            description=None,
+            raw_text="Local test metadata",
+            domain=urlsplit(url).hostname,
+            favicon_url=None,
+        )
+    return await fetch_metadata(url)
 
 
-async def _download_post_photo(file_id: str) -> str | None:
-    settings = get_settings()
-    if not settings.bot_token:
-        return None
-    bot = Bot(token=settings.bot_token)
+async def process_post(post_id: int, *, refresh_titles: bool = False):
+    sm = get_sessionmaker()
+    token = uuid4().hex
+    async with sm() as s:
+        post = await s.scalar(
+            select(Post).where(Post.id == post_id).with_for_update(skip_locked=True)
+        )
+        if post is None or (post.status == "done" and not refresh_titles):
+            return
+        if (
+            post.status == "processing"
+            and post.processing_started_at
+            and post.processing_started_at > datetime.now(UTC) - timedelta(minutes=15)
+        ):
+            return
+        previous_status = post.status
+        post.status = "processing"
+        post.process_token = token
+        post.processing_started_at = datetime.now(UTC)
+        original_text, documents = post.text, deepcopy(post.links)
+        scoped_posts = (
+            await s.scalars(
+                select(Post).where(Scope(post.owner_user_id, post.workspace_id).where(Post))
+            )
+        ).all()
+        known_tags = sorted(
+            set(SEED_TAGS)
+            | {tag for item in scoped_posts for tag in item.tags}
+            | {tag for item in scoped_posts for link in item.links for tag in link.get("tags", [])}
+        )[:200]
+        photo_file_id = post.source.get("photo_file_id") if not post.photo_url else None
+        await s.commit()
+
+    if photo_file_id and get_settings().bot_token and not get_settings().is_test:
+        from pathlib import Path
+
+        from aiogram import Bot
+
+        try:
+            directory = Path("data/post-photos")
+            directory.mkdir(parents=True, exist_ok=True)
+            filename = f"{post_id}.jpg"
+            async with Bot(get_settings().bot_token) as bot:
+                await bot.download(photo_file_id, destination=directory / filename)
+            async with sm() as s:
+                row = await s.scalar(select(Post).where(Post.id == post_id).with_for_update())
+                row.photo_url = f"/posts/{post_id}/photo"
+                await s.commit()
+        except Exception:
+            # Keep Telegram's file ID in source so the image can be recovered later.
+            pass
+
+    llm = get_llm_client()
+    unavailable = set()
+    for document in documents:
+        if document.get("status") == "done" and not refresh_titles:
+            continue
+        try:
+            meta = await fetch_page(document["url"])
+            described = await llm.describe_link(
+                url=document["url"],
+                title=meta.title,
+                og_description=meta.description,
+                page_text=meta.raw_text,
+                message_text=original_text,
+                sender=None,
+                known_tags=known_tags,
+            )
+            update = dict(
+                title=(described.title.strip() or meta.title or meta.domain)[:100],
+                description=described.description,
+                tags=normalize_tags(described.tags, area=described.area),
+                area=normalize_area(described.area),
+                domain=meta.domain,
+                favicon_url=meta.favicon_url,
+                status="done",
+                error=None,
+                usefulness_score=described.usefulness.total,
+                usefulness_breakdown=described.usefulness.model_dump(),
+                processed_at=datetime.now(UTC).isoformat(),
+                embedding=await get_embedding_client().embed(described.description),
+            )
+        except Exception as exc:
+            unavailable.add(document["key"])
+            update = {"status": "failed", "error": redact_text(str(exc))[:1000]}
+        if refresh_titles:
+            update = {"title": update["title"]} if "title" in update else {}
+        async with sm() as s:
+            post = await s.scalar(select(Post).where(Post.id == post_id).with_for_update())
+            if post is None or post.process_token != token:
+                return
+            current = deepcopy(post.links)
+            for item in current:
+                if item["key"] == document["key"]:
+                    # Do not overwrite concurrent manual edits to descriptive fields.
+                    for key, val in update.items():
+                        if key not in item.get("manual_fields", []) and (
+                            key not in {"title", "description", "tags", "area"}
+                            or item.get(key) == document.get(key)
+                        ):
+                            item[key] = val
+                    item["tags"] = normalize_tags(item.get("tags", []), area=item.get("area"))
+            post.links = current
+            await s.commit()
+        document.update(update)
+
+    error = None
     try:
-        file = await bot.get_file(file_id)
-        if not file.file_path:
-            return None
-        PHOTO_DIR.mkdir(parents=True, exist_ok=True)
-        dest = PHOTO_DIR / f"{file_id}.jpg"
-        await bot.download_file(file.file_path, destination=dest)
-        return f"/static/posts/{dest.name}"
-    finally:
-        await bot.session.close()
-
-
-async def _process_post_inner(payload: dict) -> PostResult:
-    settings = get_settings()
-    llm_client = get_llm_client()
-    embedding_client = get_embedding_client()
-    sessionmaker = get_sessionmaker()
-
-    text = (payload.get("text") or "").strip()
-    workspace_id = payload["workspace_id"]
-
-    async with sessionmaker() as session:
-        existing = await session.scalar(
-            select(Post).where(
-                Post.workspace_id == workspace_id,
-                Post.chat_id == payload["chat_id"],
-                Post.message_id == payload["message_id"],
-            )
+        link_context = "\n".join(
+            f"{d['url']}: {d.get('title') or ''}\n{d.get('description') or ''}"
+            for d in documents
         )
-        if existing is not None:
-            await session.refresh(existing, attribute_names=["tags"])
-            return PostResult(
-                post_id=existing.id,
-                is_new=False,
-                area=existing.area,
-                tags=[t.name for t in existing.tags],
-                link_count=len(existing.link_ids or []),
-                post_url=existing.post_url,
-            )
-
-        classification = await llm_client.classify_post(
-            text=text or "(no text)", model=settings.openai_model_mini
+        classification = await llm.classify_post(
+            text=original_text + "\n<link_context>\n" + link_context + "\n</link_context>", model=get_settings().openai_model_mini, known_tags=known_tags
         )
-        area = normalize_area(classification.area)
-        tag_names = normalize_tags(classification.tags)
+        embedding = await get_embedding_client().embed(original_text + " " + classification.summary)
+    except Exception as exc:
+        error = redact_text(str(exc))[:1000]
+    async with sm() as s:
+        post = await s.scalar(select(Post).where(Post.id == post_id).with_for_update())
+        if post is None or post.process_token != token:
+            return
+        if not error:
+            post.title = (classification.title.strip() or classification.summary.strip() or "Saved post")[:100]
+            current = deepcopy(post.links)
+            for item in current:
+                if (item.get("status") == "failed" or item["key"] in unavailable) and "title" not in item.get("manual_fields", []):
+                    item["title"] = post.title or classification.title or "Saved post"
+            post.links = current
+            if not refresh_titles:
+                post.summary = classification.summary
+            if not refresh_titles:
+                post.area = normalize_area(classification.area)
+            if not refresh_titles:
+                post.tags = normalize_tags(classification.tags, area=post.area)
+            else:
+                post.tags = normalize_tags(post.tags, area=post.area)
+            if not refresh_titles:
+                post.embedding = embedding
+        failed = sum(d["status"] != "done" for d in post.links)
+        post.status = previous_status if refresh_titles else "partial" if failed and not error else "failed" if error else "done"
+        if not refresh_titles:
+            post.error_message = error
+        post.processed_at = datetime.now(UTC)
+        post.process_token = None
+        await s.commit()
+        source = post.source
+        status = post.status
+    # A single reply after processing; test environment never calls real Telegram.
+    if (
+        source.get("source_type") == "direct"
+        and not refresh_titles
+        and get_settings().bot_token
+        and not get_settings().is_test
+    ):
+        from aiogram import Bot
 
-        photo_url = None
-        photo_file_id = payload.get("photo_file_id")
-        if photo_file_id:
-            photo_url = await _download_post_photo(photo_file_id)
-
-        link_ids: list[int] = []
-        link_summaries: list[str] = []
-        for url in payload.get("urls", []):
-            h = url_hash(normalize_url(url))
-            link = await session.scalar(
-                select(Link).where(Link.workspace_id == workspace_id, Link.url_hash == h)
-            )
-            if link is not None:
-                link_ids.append(link.id)
-                await session.refresh(link, attribute_names=["tags"])
-                tags_text = ", ".join(t.name for t in link.tags) or "—"
-                link_summaries.append(f"{link.url} (теги: {tags_text})")
-
-        embedding = await embedding_client.embed(f"{text} {classification.summary}".strip())
-
-        now = datetime.now(UTC)
-        post = Post(
-            workspace_id=workspace_id,
-            chat_id=payload["chat_id"],
-            message_id=payload["message_id"],
-            chat_title=payload.get("chat_title"),
-            sender_id=payload.get("sender_id"),
-            sender_name=payload.get("sender_name"),
-            text=text or None,
-            post_url=payload.get("post_url"),
-            summary=classification.summary,
-            area=area,
-            photo_url=photo_url,
-            link_ids=link_ids,
-            embedding=embedding,
-            priority_score=compute_priority_score(1, 1, now, now),
-            added_by_user_id=await resolve_user_id_by_telegram(session, payload.get("sender_id")),
-        )
-        session.add(post)
-        await session.flush()
-
-        for name in tag_names:
-            tag = await session.scalar(
-                select(Tag).where(Tag.workspace_id == workspace_id, Tag.name == name)
-            )
-            if tag is None:
-                tag = Tag(workspace_id=workspace_id, name=name, slug=name)
-                session.add(tag)
-                await session.flush()
-            session.add(PostTag(post_id=post.id, tag_id=tag.id))
-
-        await session.commit()
-        await session.refresh(post)
-        return PostResult(
-            post_id=post.id,
-            is_new=True,
-            area=area,
-            tags=tag_names,
-            link_count=len(link_ids),
-            post_url=post.post_url,
-            link_summaries=link_summaries,
-        )
-
-
-async def _notify(chat_id: int, text: str) -> None:
-    settings = get_settings()
-    if not settings.bot_token:
-        return
-    bot = Bot(token=settings.bot_token)
-    try:
-        await send_message_throttled(bot, chat_id, text)
-    finally:
-        await bot.session.close()
-
-
-def _success_text(result: PostResult) -> str:
-    if not result.is_new:
-        return f"✓ Уже в базе: {result.post_url}"
-    tags_text = ", ".join(result.tags) if result.tags else "—"
-    lines = [f"✓ Добавлено: {result.post_url}", f"Теги: {tags_text}"]
-    if result.link_summaries:
-        lines.append("Ссылки внутри поста:")
-        lines.extend(f"- {s}" for s in result.link_summaries)
-    return "\n".join(lines)
-
-
-async def process_post(payload: dict) -> int | None:
-    notify = bool(payload.get("notify"))
-    chat_id = payload.get("chat_id")
-
-    try:
-        result = await _process_post_inner(payload)
-    except Exception:
-        logger.exception(
-            "Не удалось обработать пост chat_id=%s message_id=%s",
-            payload.get("chat_id"),
-            payload.get("message_id"),
-        )
-        if notify and chat_id:
-            await _notify(chat_id, "Не смог добавить пост из-за ошибки. Попробуйте ещё раз позже.")
-        raise
-
-    if notify and chat_id:
-        await _notify(chat_id, _success_text(result))
-
-    return result.post_id
+        async with Bot(get_settings().bot_token) as bot:
+            await bot.send_message(source["chat_id"], f"Post #{post_id}: {status}")

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Database quality — Nova-260{% endblock %}
+{% block content %}
+<a href="/posts" class="back-link">← Posts</a><h1>Database quality</h1>
+<p>Materials needing attention in the selected database. Original posts are preserved.</p>
+{% for item in issues %}<div class="card" style="margin-bottom:16px;overflow-wrap:anywhere;">
+<a href="/posts/{{ item.post.id }}">{{ item.post.title or item.post.summary or 'Saved post' }}</a>
+<p class="card-meta">Post #{{ item.post.id }} · {{ item.reasons|join(' · ') }}</p>
+<details><summary>Text preview</summary><p>{{ item.post.text[:220] or 'No text' }}</p></details>
+<a class="btn" href="/posts/{{ item.post.id }}">Review and edit</a>
+{% if item.post.status in ['failed','partial'] %}<button class="btn" data-quality-retry="{{ item.post.id }}">Retry processing</button>{% endif %}
+<p role="status"></p></div>{% else %}<p>No issues found.</p>{% endfor %}
+<h2>Links shared in multiple posts</h2><p>These are combined into one Links card; the source posts are kept.</p>
+{% for item in repeated %}<div class="card" style="overflow-wrap:anywhere;margin-bottom:12px;"><p>{{ item.url }}</p>{% for id in item.posts %}<a href="/posts/{{ id }}">Post #{{ id }}</a> {% endfor %}</div>{% else %}<p>No repeated links.</p>{% endfor %}
+<script>
+document.querySelectorAll('[data-quality-retry]').forEach(button=>button.addEventListener('click',async()=>{
+ button.disabled=true;const status=button.parentElement.querySelector('[role="status"]');
+ try{const response=await fetch('/api/posts/'+button.dataset.qualityRetry+'/retry',{method:'POST'});if(!response.ok)throw new Error();status.textContent='Processing queued. Open the post to see the result.';}
+ catch(_){status.textContent='Could not queue processing. Try again.';button.disabled=false;}
+}));
+</script>
+{% endblock %}

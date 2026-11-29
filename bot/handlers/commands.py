@@ -1,300 +1,236 @@
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
-from sqlalchemy import func, select
+from sqlalchemy import select
 
-from api.routes.links import query_links
-from bot.access import (
-    create_invite,
-    get_owned_workspace_id,
-    register_chat,
-    require_authorized,
-    require_authorized_callback,
-    resolve_workspace_id,
-)
-from bot.formatting import format_link_list_html, format_qa_reply_html
-from bot.keyboards import (
-    CB_ASK,
-    CB_DAILY_DIGEST,
-    CB_HELP,
-    CB_SEARCH,
-    CB_STATS,
-    CB_WEEKLY_DIGEST,
-    main_menu_keyboard,
-)
+from bot.access import NO_ACCESS_TEXT, is_whitelisted, resolve_scope
+from bot.formatting import format_qa_reply_html
+from bot.keyboards import main_menu_keyboard
+from bot.search import search_reply
 from bot.states import MenuState
-from db.models import Link, LinkSource, LinkTag, Tag
+from db.models import Collection, User
+from db.repository import list_posts, query_links
 from db.session import get_sessionmaker
-from worker.collections import DAILY_DIGEST_THEME, WEEKLY_DIGEST_THEME, format_digest_text
+from worker.collections import format_digest_text, generate_daily_digest, generate_weekly_digest
 from worker.rag import answer_question
 
 router = Router(name="commands")
-router.message.filter(F.chat.type.in_({"private", "group", "supergroup"}))
-
-START_TEXT = (
-    "Привет! Я собираю полезные ссылки команды.\n\n"
-    "Пришлите мне ссылку (можно с комментарием, можно пересланное сообщение) — "
-    "я добавлю её в базу.\n"
-    "Пользуйтесь кнопками ниже — они всегда под рукой."
-)
-
 HELP_TEXT = (
-    "Просто нажимайте на кнопки ниже:\n"
-    "📥 Daily digest — сегодняшняя подборка\n"
-    "🗓 Weekly digest — подборка за неделю\n"
-    "❓ Ask — задать вопрос базе ссылок\n"
-    "🔍 Search — краткий список ссылок по теме\n"
-    "📊 Stats — статистика по базе\n\n"
-    "Также можно просто прислать ссылку — я её обработаю."
+    "BNB Links saves posts containing links. Direct messages use your personal database; "
+    "connected groups use the team database.\n/ask — ask about saved materials\n/search — search\n"
+    "/collections — list collections\n/collection_create Title — create a collection\n"
+    "/collection_add COLLECTION_ID POST_ID — add a post\n/stats — statistics\n"
+    "/daily_digest and /weekly_digest — digests\n/register_chat — connect a group (team owner)."
+)
+START_TEXT = (
+    "Hi! I am BNB Links, your knowledge base.\n\n"
+    "Send a link or a post containing a link. I will save it and prepare a summary and tags. "
+    "Use Search to find materials, Ask to ask about your database, and Daily / Weekly Digest for curated articles.\n\n"
+    "Direct messages use your personal database; connected groups use the team database. "
+    "/help — commands; /cancel — cancel input."
 )
 
+async def message_scope(message):
+    if not message.from_user or not await is_whitelisted(message.from_user.id):
+        await message.answer(NO_ACCESS_TEXT)
+        return None
+    scope = await resolve_scope(
+        message.from_user.id,
+        chat_id=message.chat.id,
+        is_group=message.chat.type != "private",
+        for_read=True,
+    )
+    if scope is None:
+        await message.answer("This group is not connected to a team.")
+    return scope
 
-async def _daily_digest_text(workspace_id: int) -> str:
-    return await _latest_digest_text(workspace_id, DAILY_DIGEST_THEME)
 
-
-async def _weekly_digest_text(workspace_id: int) -> str:
-    return await _latest_digest_text(workspace_id, WEEKLY_DIGEST_THEME)
-
-
-async def _latest_digest_text(workspace_id: int, theme: str) -> str:
-    from db.models import Collection
-
-    sessionmaker = get_sessionmaker()
-    async with sessionmaker() as session:
-        collection = await session.scalar(
-            select(Collection)
-            .where(Collection.workspace_id == workspace_id, Collection.theme == theme)
-            .order_by(Collection.created_at.desc())
-            .limit(1)
+@router.message(Command("start", "help"))
+async def help_command(message, state: FSMContext):
+    if await message_scope(message):
+        await state.clear()
+        await message.answer(
+            START_TEXT if (message.text or "").split()[0].split("@")[0] == "/start" else HELP_TEXT,
+            reply_markup=main_menu_keyboard(),
         )
-    if collection is None:
-        return "Подборок пока нет — первая соберётся автоматически по расписанию."
-    return format_digest_text(collection)
 
 
-async def _stats_text(workspace_id: int) -> str:
-    cutoff = datetime.now(UTC) - timedelta(days=7)
-    sessionmaker = get_sessionmaker()
-    async with sessionmaker() as session:
-        total_links = await session.scalar(
-            select(func.count(Link.id)).where(Link.workspace_id == workspace_id)
-        )
-        recent_links = await session.scalar(
-            select(func.count(func.distinct(LinkSource.link_id)))
-            .select_from(LinkSource)
-            .join(Link, Link.id == LinkSource.link_id)
-            .where(Link.workspace_id == workspace_id, LinkSource.created_at >= cutoff)
-        )
-        top_tags = (
-            await session.execute(
-                select(Tag.name, func.count(LinkTag.link_id))
-                .join(LinkTag, LinkTag.tag_id == Tag.id)
-                .where(Tag.workspace_id == workspace_id)
-                .group_by(Tag.name)
-                .order_by(func.count(LinkTag.link_id).desc())
-                .limit(5)
-            )
-        ).all()
-
-    lines = [f"Всего ссылок в базе: {total_links}", f"За последние 7 дней: {recent_links}"]
-    if top_tags:
-        lines.append("")
-        lines.append("Топ тегов:")
-        lines += [f"- {name}: {count}" for name, count in top_tags]
-    return "\n".join(lines)
-
-
-@router.message(Command("start"))
-async def cmd_start(message: Message) -> None:
-    if not await require_authorized(message):
-        return
-    await message.answer(START_TEXT, reply_markup=main_menu_keyboard())
-
-
-@router.message(Command("help"))
-async def cmd_help(message: Message) -> None:
-    if not await require_authorized(message):
-        return
-    await message.answer(HELP_TEXT, reply_markup=main_menu_keyboard())
+@router.message(Command("cancel"))
+async def cancel_command(message, state: FSMContext):
+    if await message_scope(message):
+        await state.clear()
+        await message.answer("Input cancelled. Choose an action.", reply_markup=main_menu_keyboard())
 
 
 @router.message(Command("invite"))
-async def cmd_invite(message: Message) -> None:
-    """Сгенерировать одноразовый инвайт-код для нового пользователя (F-44
-    self-service вместо ручной правки ALLOWED_USER_IDS) — доступно владельцу
-    (role=owner) любого workspace, не только статическому ADMIN_USER_ID
-    (который остаётся бутстрап-владельцем дефолтного workspace, см. миграцию
-    c1d2e3f4a5b6, и потому тоже проходит эту проверку)."""
-    user_id = message.from_user.id if message.from_user else None
-    if user_id is None:
-        await message.answer("Не удалось определить отправителя.")
-        return
-    workspace_id = await get_owned_workspace_id(user_id)
-    if workspace_id is None:
-        await message.answer("Приглашать новых участников может только владелец workspace.")
-        return
-    code = await create_invite(created_by=user_id, workspace_id=workspace_id)
+async def invite_removed(message):
     await message.answer(
-        f"Инвайт-код: {code}\n\n"
-        "Перешлите его новому пользователю — ему нужно написать боту /start "
-        "и в ответ на просьбу ввести этот код сообщением. Код одноразовый."
+        "Invitations are no longer supported. The owner adds a registered user "
+        "by Telegram ID in Account."
     )
 
 
 @router.message(Command("register_chat"))
-async def cmd_register_chat(message: Message) -> None:
-    """Привязывает текущий групповой чат к workspace отправителя (волна 5) —
-    после этого ссылки/посты из чата попадают именно в этот workspace, а не
-    в дефолтный. Доступно только владельцу (role=owner) workspace, и только
-    в группах — в личке этой привязки не существует."""
-    if message.chat.type not in ("group", "supergroup"):
-        await message.answer("Эта команда работает только в групповых чатах.")
+async def register_chat(message):
+    from fastapi import HTTPException
+
+    from api.v2 import ChatIn
+    from api.v2 import register_chat as register
+
+    if not await is_whitelisted(message.from_user.id):
+        await message.answer(NO_ACCESS_TEXT)
         return
-    user_id = message.from_user.id if message.from_user else None
-    if user_id is None:
-        await message.answer("Не удалось определить отправителя.")
+    if message.chat.type == "private":
+        await message.answer("Run this command inside a group.")
         return
-    workspace_id = await get_owned_workspace_id(user_id)
-    if workspace_id is None:
-        await message.answer("Привязать чат к workspace может только его владелец.")
-        return
-    await register_chat(workspace_id, message.chat.id)
-    await message.answer("Готово — этот чат привязан к вашему workspace.")
+    async with get_sessionmaker()() as s:
+        user = await s.scalar(select(User).where(User.telegram_id == message.from_user.id))
+    try:
+        await register(ChatIn(chat_id=message.chat.id, title=message.chat.title), user)
+        await message.answer("Group connected to the team.")
+    except HTTPException as exc:
+        await message.answer(str(exc.detail))
 
 
-@router.message(Command("ask"))
-async def cmd_ask(message: Message, command: CommandObject) -> None:
-    if not await require_authorized(message):
+@router.message(Command("ask", "search"))
+async def query_command(message, command: CommandObject, state: FSMContext):
+    scope = await message_scope(message)
+    if not scope:
         return
-    question = (command.args or "").strip()
-    if not question:
-        await message.answer("Использование: /ask <вопрос>")
-        return
-    user_id = message.from_user.id if message.from_user else None
-    workspace_id = await resolve_workspace_id(user_id)
-    result = await answer_question(question, workspace_id=workspace_id, user_id=user_id)
-    await message.answer(
-        format_qa_reply_html(result), parse_mode="HTML", reply_markup=main_menu_keyboard()
-    )
-
-
-@router.message(Command("search"))
-async def cmd_search(message: Message, command: CommandObject) -> None:
-    """F-search: краткий список ссылок по теме, без LLM-прозы (в отличие от /ask)."""
-    if not await require_authorized(message):
-        return
-    topic = (command.args or "").strip()
-    if not topic:
-        await message.answer("Использование: /search <тема>")
-        return
-
-    workspace_id = await resolve_workspace_id(message.from_user.id if message.from_user else None)
-    sessionmaker = get_sessionmaker()
-    async with sessionmaker() as session:
-        result = await query_links(
-            session, workspace_id=workspace_id, q=topic, sort="priority", page=1, page_size=10
+    await state.clear()
+    if not command.args:
+        await state.set_state(
+            MenuState.waiting_for_ask if command.command == "ask" else MenuState.waiting_for_search
         )
-
-    if not result.items:
-        await message.answer("Ничего не найдено.", reply_markup=main_menu_keyboard())
+        await message.answer("Enter your question." if command.command == "ask" else "Enter your search query.")
         return
+    if command.command == "ask":
+        result = await answer_question(command.args, scope=scope, user_id=scope.user_id)
+        reply = format_qa_reply_html(result)
+    else:
+        reply = await search_reply(command.args, scope)
+    await message.answer(reply, parse_mode="HTML", reply_markup=main_menu_keyboard())
 
-    await message.answer(
-        format_link_list_html(result.items), parse_mode="HTML", reply_markup=main_menu_keyboard()
+
+async def menu_action(action, scope):
+    if action == "stats":
+        from shared.statistics import database_stats
+        async with get_sessionmaker()() as s:
+            stats = await database_stats(s, scope)
+        database = "Team" if scope.workspace_id else "Personal"
+        tags = Counter(stats['tags'])
+        tag_text = "\n".join(f"- {tag}: {count}" for tag, count in tags.most_common(10)) or "No tags yet."
+        channels = "\n".join(
+            f"@{c['username']}: {c['posts']} posts, {c['links']} unique links; published in the last 7 days: {c['published_last_7_days']}"
+            for c in stats['channels']
+        ) or "No parsed channels yet."
+        return (
+            f"Database: {database}\nSaved posts: {stats['posts']}\nUnique links: {stats['links']}\n"
+            f"Posts saved in the last 7 days: {stats['posts_saved_last_7_days']}\n\nTop saved-post tags:\n{tag_text}"
+            f"\n\nParsed channels (separate from saved materials):\n{channels}"
+            "\nRepeated parses of the same channel do not duplicate posts."
+        )
+    if action in {"daily_digest", "weekly_digest"}:
+        theme = "weekly-digest" if action == "weekly_digest" else "daily-digest"
+        async with get_sessionmaker()() as session:
+            result = await session.scalar(
+                select(Collection)
+                .where(scope.where(Collection), Collection.theme == theme)
+                .order_by(Collection.created_at.desc())
+                .limit(1)
+            )
+        if result is None:
+            result = await (
+                generate_weekly_digest if action == "weekly_digest" else generate_daily_digest
+            )(scope=scope)
+        return (
+            format_digest_text(result) if result else "No fresh articles with verified publication dates were found. Try again later or run the weekly digest."
+        )
+    return HELP_TEXT
+
+
+@router.message(Command("daily_digest", "weekly_digest", "stats"))
+async def summary_command(message, command: CommandObject):
+    scope = await message_scope(message)
+    if scope:
+        from shared.text_chunks import text_chunks
+        for chunk in text_chunks(await menu_action(command.command, scope)):
+            await message.answer(chunk, reply_markup=main_menu_keyboard())
+
+
+@router.callback_query(F.data.startswith("menu:"))
+async def menu_callback(callback, state: FSMContext):
+    # Identity comes from the human callback, never from the bot's message.
+    if not await is_whitelisted(callback.from_user.id):
+        await callback.answer(NO_ACCESS_TEXT, show_alert=True)
+        return
+    scope = await resolve_scope(
+        callback.from_user.id,
+        chat_id=callback.message.chat.id,
+        is_group=callback.message.chat.type != "private",
+        for_read=True,
     )
-
-
-@router.message(Command("daily_digest"))
-async def cmd_daily_digest(message: Message) -> None:
-    if not await require_authorized(message):
+    if not scope:
+        await callback.answer("Group not connected.", show_alert=True)
         return
-    workspace_id = await resolve_workspace_id(message.from_user.id if message.from_user else None)
-    await message.answer(await _daily_digest_text(workspace_id), reply_markup=main_menu_keyboard())
-
-
-@router.message(Command("weekly_digest"))
-async def cmd_weekly_digest(message: Message) -> None:
-    if not await require_authorized(message):
-        return
-    workspace_id = await resolve_workspace_id(message.from_user.id if message.from_user else None)
-    await message.answer(await _weekly_digest_text(workspace_id), reply_markup=main_menu_keyboard())
-
-
-@router.message(Command("stats"))
-async def cmd_stats(message: Message) -> None:
-    if not await require_authorized(message):
-        return
-    workspace_id = await resolve_workspace_id(message.from_user.id if message.from_user else None)
-    await message.answer(await _stats_text(workspace_id), reply_markup=main_menu_keyboard())
-
-
-# --- Кнопки главного меню (F: взаимодействие через кнопки, а не команды) ---
-
-
-@router.callback_query(F.data == CB_DAILY_DIGEST)
-async def cb_daily_digest(callback: CallbackQuery) -> None:
-    if not callback.message or not await require_authorized_callback(callback):
-        await callback.answer()
-        return
-    workspace_id = await resolve_workspace_id(callback.from_user.id)
-    await callback.message.answer(
-        await _daily_digest_text(workspace_id), reply_markup=main_menu_keyboard()
-    )
+    action = callback.data.split(":", 1)[1]
     await callback.answer()
+    await state.clear()
+    if action in {"ask", "search"}:
+        await state.set_state(
+            MenuState.waiting_for_ask if action == "ask" else MenuState.waiting_for_search
+        )
+        await callback.message.answer("Enter your question." if action == "ask" else "Enter your search query.")
+    else:
+        from shared.text_chunks import text_chunks
+        for chunk in text_chunks(await menu_action(action, scope)):
+            await callback.message.answer(chunk, reply_markup=main_menu_keyboard())
 
 
-@router.callback_query(F.data == CB_WEEKLY_DIGEST)
-async def cb_weekly_digest(callback: CallbackQuery) -> None:
-    if not callback.message or not await require_authorized_callback(callback):
-        await callback.answer()
+@router.message(Command("collections", "collection_create", "collection_add"))
+async def collection_command(message, command: CommandObject):
+    from fastapi import HTTPException
+    from api.v2 import CollectionIn, collection_add_post, manual_collections, save_collection
+    from shared.config import get_settings
+
+    scope = await message_scope(message)
+    if scope is None:
         return
-    workspace_id = await resolve_workspace_id(callback.from_user.id)
-    await callback.message.answer(
-        await _weekly_digest_text(workspace_id), reply_markup=main_menu_keyboard()
-    )
-    await callback.answer()
-
-
-@router.callback_query(F.data == CB_STATS)
-async def cb_stats(callback: CallbackQuery) -> None:
-    if not callback.message or not await require_authorized_callback(callback):
-        await callback.answer()
-        return
-    workspace_id = await resolve_workspace_id(callback.from_user.id)
-    await callback.message.answer(
-        await _stats_text(workspace_id), reply_markup=main_menu_keyboard()
-    )
-    await callback.answer()
-
-
-@router.callback_query(F.data == CB_HELP)
-async def cb_help(callback: CallbackQuery) -> None:
-    if not callback.message or not await require_authorized_callback(callback):
-        await callback.answer()
-        return
-    await callback.message.answer(HELP_TEXT, reply_markup=main_menu_keyboard())
-    await callback.answer()
-
-
-@router.callback_query(F.data == CB_ASK)
-async def cb_ask_prompt(callback: CallbackQuery, state: FSMContext) -> None:
-    if not callback.message or not await require_authorized_callback(callback):
-        await callback.answer()
-        return
-    await state.set_state(MenuState.waiting_for_ask)
-    await callback.message.answer("Напишите ваш вопрос следующим сообщением.")
-    await callback.answer()
-
-
-@router.callback_query(F.data == CB_SEARCH)
-async def cb_search_prompt(callback: CallbackQuery, state: FSMContext) -> None:
-    if not callback.message or not await require_authorized_callback(callback):
-        await callback.answer()
-        return
-    await state.set_state(MenuState.waiting_for_search)
-    await callback.message.answer("Напишите тему для поиска следующим сообщением.")
-    await callback.answer()
+    name = (message.text or "").split()[0].split("@")[0]
+    try:
+        if name == "/collection_create":
+            title = (command.args or "").strip()
+            if not title or len(title) > 200:
+                await message.answer("Use /collection_create Title (up to 200 characters).")
+                return
+            item = await save_collection(CollectionIn(title=title), scope)
+            await message.answer(
+                f"Collection #{item['id']} created. Add a post: /collection_add {item['id']} POST_ID"
+            )
+        elif name == "/collection_add":
+            parts = (command.args or "").split()
+            if len(parts) != 2 or not all(part.isdigit() for part in parts):
+                await message.answer("Use /collection_add COLLECTION_ID POST_ID")
+                return
+            await collection_add_post(int(parts[0]), int(parts[1]), scope)
+            await message.answer("Post added to the collection.")
+        else:
+            items = await manual_collections(scope)
+            base = get_settings().dashboard_url.rstrip("/")
+            lines = [
+                f"#{item['id']} — {item['title'][:160]} ({len(item['post_ids'])} posts)"
+                for item in items[:15]
+            ]
+            await message.answer(
+                ("\n".join(lines) or "No collections yet.")
+                + f"\nOpen: {base}/collections\nCreate: /collection_create Title"
+            )
+    except HTTPException as error:
+        await message.answer(
+            "The collection or post is not available in this database."
+            if error.status_code == 404
+            else str(error.detail)
+        )

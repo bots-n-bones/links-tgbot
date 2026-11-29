@@ -11,9 +11,9 @@ t.me/s/tass_agency (2026-07-12). Единственное исключение �
 
 import asyncio
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Callable
 
 import httpx
 from bs4 import BeautifulSoup, Tag
@@ -21,6 +21,7 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 
 from shared.config import get_settings
 from shared.redact import redact_text
+from worker.safe_http import public_get, public_transport
 
 REQUEST_TIMEOUT = 10.0
 MAX_ATTEMPTS = 3
@@ -104,9 +105,7 @@ def _extract_urls(text: str) -> list[str]:
     reraise=True,
 )
 async def _get(client: httpx.AsyncClient, url: str) -> httpx.Response:
-    response = await client.get(url, timeout=REQUEST_TIMEOUT, follow_redirects=True)
-    response.raise_for_status()
-    return response
+    return await public_get(client, url, timeout=REQUEST_TIMEOUT)
 
 
 def _parse_reactions(message: Tag) -> tuple[list[dict], int | None]:
@@ -172,7 +171,7 @@ def parse_message_block(message: Tag, username: str) -> ScrapedPost | None:
 async def validate_channel(username: str) -> ChannelPreview:
     """GET t.me/s/{username}, парсинг title/avatar/подписчиков (TZ §3.2 F-71).
     Raises ChannelScrapeError на 404/приватный канал/сетевую ошибку после retry."""
-    async with httpx.AsyncClient(headers=_HEADERS) as client:
+    async with httpx.AsyncClient(transport=public_transport(), trust_env=False, headers=_HEADERS) as client:
         try:
             response = await _get(client, f"https://t.me/s/{username}")
         except httpx.HTTPStatusError as exc:
@@ -182,7 +181,9 @@ async def validate_channel(username: str) -> ChannelPreview:
                 redact_text(f"validate failed for @{username}: {exc}")
             ) from exc
         except httpx.HTTPError as exc:
-            raise ChannelScrapeError(redact_text(f"validate failed for @{username}: {exc}")) from exc
+            raise ChannelScrapeError(
+                redact_text(f"validate failed for @{username}: {exc}")
+            ) from exc
 
     soup = BeautifulSoup(response.text, "html.parser")
     if soup.select_one(".tgme_channel_history") is None:
@@ -218,6 +219,7 @@ async def scrape_channel_posts(
     min_text_length: int = 0,
     text_only: bool = False,
     on_progress: Callable[[int, int], object] | None = None,
+    after_message_id: int | None = None,
 ) -> list[ScrapedPost]:
     """Пагинация через ?before={message_id} (TZ §5.2). Останов: достигнут
     limit ИЛИ дата < date_from ИЛИ 3 пустые страницы подряд ИЛИ пагинация не
@@ -227,7 +229,7 @@ async def scrape_channel_posts(
     before: int | None = None
     empty_pages = 0
 
-    async with httpx.AsyncClient(headers=_HEADERS) as client:
+    async with httpx.AsyncClient(transport=public_transport(), trust_env=False, headers=_HEADERS) as client:
         while len(collected) < limit:
             url = f"https://t.me/s/{username}"
             if before is not None:
@@ -236,6 +238,8 @@ async def scrape_channel_posts(
             try:
                 response = await _get(client, url)
             except httpx.HTTPError:
+                if after_message_id is not None:
+                    raise
                 break  # исчерпали retry — отдаём то, что уже собрано
 
             soup = BeautifulSoup(response.text, "html.parser")
@@ -246,6 +250,9 @@ async def scrape_channel_posts(
             for message in reversed(messages):  # на странице новые внизу
                 post = parse_message_block(message, username)
                 if post is None:
+                    continue
+                if after_message_id is not None and post.message_id <= after_message_id:
+                    hit_date_floor = True
                     continue
                 if date_from and post.published_at and post.published_at.date() < date_from:
                     hit_date_floor = True

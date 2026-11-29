@@ -1,88 +1,88 @@
-"""Общая идемпотентная логика приёма сообщений (F-01/F-02) для group.py и private.py."""
-
+from bot.extractors import extract_urls, rich_message_data
+from bot.post_capture import build_post_payload, is_public_channel_forward
+from copy import deepcopy
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from db.models import Post
+from db.repository import create_post, documents_for_urls
+from db.session import get_sessionmaker
 
-from db.models import RawMessage, SourceType
 
-
-def entities_to_json(entities: list | None) -> list[dict] | None:
-    if not entities:
-        return None
+def entities_to_json(entities):
     return [
-        {
-            "type": getattr(e, "type", None),
-            "offset": getattr(e, "offset", None),
-            "length": getattr(e, "length", None),
-            "url": getattr(e, "url", None),
-        }
-        for e in entities
+        {"type": e.type, "offset": e.offset, "length": e.length, "url": getattr(e, "url", None)}
+        for e in entities or []
     ]
 
 
-async def ingest_message(
-    session: AsyncSession,
-    *,
-    workspace_id: int,
-    chat_id: int,
-    message_id: int,
-    sender_id: int | None,
-    text: str | None,
-    entities_json: list[dict] | None,
-    source_type: SourceType,
-) -> tuple[RawMessage, bool]:
-    """Идемпотентно сохраняет сообщение в raw_messages по
-    (workspace_id, chat_id, message_id) (F-02).
-
-    Возвращает (raw_message, is_new).
-    """
-    stmt = (
-        pg_insert(RawMessage)
-        .values(
-            workspace_id=workspace_id,
-            chat_id=chat_id,
-            message_id=message_id,
-            sender_id=sender_id,
-            text=text,
-            entities_json=entities_json,
-            source_type=source_type,
-            processed=False,
-        )
-        .on_conflict_do_nothing(index_elements=["workspace_id", "chat_id", "message_id"])
-        .returning(RawMessage)
-    )
-    result = await session.execute(stmt)
-    row = result.scalar_one_or_none()
-    await session.commit()
-    if row is not None:
-        return row, True
-
-    existing = await session.scalar(
-        select(RawMessage).where(
-            RawMessage.workspace_id == workspace_id,
-            RawMessage.chat_id == chat_id,
-            RawMessage.message_id == message_id,
-        )
-    )
-    assert existing is not None  # конфликт означает, что строка уже есть
-    return existing, False
-
-
-def enqueue_processing(raw_message_id: int, *, notify: bool = True) -> None:
-    """notify=False подавляет обычный ответ бота по ссылке — используется,
-    когда то же сообщение одновременно захватывается как пост (см.
-    private.py): единое сообщение в этом случае шлёт worker.posts.process_post."""
-    from worker.tasks import process_raw_message
-
-    process_raw_message.delay(raw_message_id, notify)
-
-
-def enqueue_post_processing(payload: dict, *, countdown: int = 20) -> None:
-    """countdown: посты со ссылками enqueue'ятся с задержкой, чтобы к моменту
-    классификации поста связанная ссылка уже успела обработаться и попасть в
-    Post.link_ids (см. worker/posts.py) — не строгая гарантия, лучшее из
-    простого."""
+async def save_message(message, scope, *, edited=False, require_links=False):
     from worker.tasks import process_post_task
 
-    process_post_task.apply_async(args=[payload], countdown=countdown)
+    urls = extract_urls(message)
+    if require_links and not urls:
+        # Keep edits to previously captured posts, but never create a linkless post.
+        async with get_sessionmaker()() as session:
+            existing = await session.scalar(select(Post.id).where(
+                scope.where(Post), Post.chat_id == message.chat.id,
+                Post.message_id == message.message_id,
+            )) if edited else None
+        if existing is None:
+            return None, False
+    payload = build_post_payload(message, urls)
+    source = {
+        k: payload[k]
+        for k in [
+            "chat_id",
+            "message_id",
+            "chat_title",
+            "sender_id",
+            "sender_name",
+            "photo_file_id",
+        ]
+    }
+    origin_date = getattr(message.forward_origin, "date", None) if message.forward_origin else None
+    if rich_message_data(message):
+        source["rich_message"] = rich_message_data(message)
+    source["published_at"] = origin_date or getattr(message, "date", None)
+    source["source_type"] = "group" if message.chat.type in {"group", "supergroup"} else "direct"
+    if message.reply_to_message:
+        source["reply_to_text"] = message.reply_to_message.text or message.reply_to_message.caption
+    if message.forward_origin:
+        source["forwarded_from"] = str(
+            getattr(message.forward_origin, "chat", None) or message.forward_origin.type
+        )
+    async with get_sessionmaker()() as s:
+        post, is_new = await create_post(
+            s,
+            scope,
+            text=payload["text"] or "",
+            source=source,
+            urls=urls,
+            entities_json=entities_to_json(message.entities or message.caption_entities),
+            post_url=(
+                payload["post_url"]
+                if message.chat.type != "private" or is_public_channel_forward(message)
+                else None
+            ),
+        )
+        if edited and not is_new:
+            post = await s.scalar(
+                select(Post).where(Post.id == post.id, scope.where(Post)).with_for_update()
+            )
+            old = {link["normalized_url"]: link for link in post.links}
+            links = documents_for_urls(urls)
+            for item in links:
+                previous = old.get(item["normalized_url"])
+                if previous:
+                    item.update(deepcopy(previous))
+            post.source = {**post.source, "rich_message": rich_message_data(message)}
+            post.text = payload["text"] or ""
+            post.entities_json = entities_to_json(message.entities or message.caption_entities)
+            post.links = links
+            post.status = "pending"
+            post.process_token = None
+            post.processing_started_at = None
+            post.error_message = None
+            await s.commit()
+    if is_new or edited:
+        process_post_task.delay(post.id)
+    return post, is_new

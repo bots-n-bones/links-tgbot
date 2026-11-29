@@ -36,7 +36,9 @@ Tasks:
 1. Identify STABLE patterns (appear in >30% of posts).
 2. Write behavioral rules, not adjectives.
 3. Note contradictions (e.g. formal tone + heavy emoji) — they are valuable signal.
-4. key_insights must reference data (e.g. "Posts with rhetorical_question hooks average 2.3x more views").
+4. Reference only supplied measurements. Never invent multipliers, percentage lifts,
+   attention, clicks, or engagement effects. Views are not engagement. Do not infer
+   causation from writing style. Mark interpretations as hypotheses.
 5. Do NOT invent your own confidence score — style_consistency/structure_consistency
    are already computed. If either is >= 0.5, write a confident, well-defined
    profile: never claim the voice, style, or profile is "undetermined",
@@ -45,6 +47,8 @@ Tasks:
 Return ONLY valid JSON matching VoiceDnaProfile schema."""
 
 VOICE_DNA_SECTIONS_SYSTEM = """You write analytical report sections for a Voice DNA report.
+The chart_summary contains the actual distributions: use hook/close counts when discussing questions, not question_end_ratio (a different text heuristic). List regex frequency and LLM body_structure frequency are different methods: explicitly distinguish them. Rhythm is a clipped heuristic, not quality; 0 does not imply absence of rhythm. Describe frequent formats, never call them successful without comparative outcome evidence. Recommendations are experiments, not promises of engagement gains.
+Use only supplied measurements. Do not invent numeric lifts, multipliers or causal effects on attention or engagement. Label unmeasured interpretations as hypotheses.
 
 Input:
 - <profile> — aggregated Voice DNA profile JSON, including precomputed

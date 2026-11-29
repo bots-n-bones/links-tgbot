@@ -1,13 +1,13 @@
 <div class="chart-grid">
-  <div class="chart-card"><canvas data-chart-id="chart_hook_donut"></canvas></div>
-  <div class="chart-card"><canvas data-chart-id="chart_length_histogram"></canvas></div>
-  <div class="chart-card"><canvas data-chart-id="chart_sentence_rhythm"></canvas></div>
-  <div class="chart-card"><canvas data-chart-id="chart_close_bars"></canvas></div>
+  <div class="chart-card"><h4 class="metric-chart-heading">Opening types {{ help("hooks") }}</h4><div class="metric-chart-plot"><canvas data-chart-id="chart_hook_donut"></canvas></div></div>
+  <div class="chart-card"><h4 class="metric-chart-heading">Post length (words) {{ help("length") }}</h4><div class="metric-chart-plot"><canvas data-chart-id="chart_length_histogram"></canvas></div></div>
+  <div class="chart-card"><h4 class="metric-chart-heading">Avg sentence length (words) {{ help("sentences") }}</h4><div class="metric-chart-plot"><canvas data-chart-id="chart_sentence_rhythm"></canvas></div></div>
+  <div class="chart-card"><h4 class="metric-chart-heading">Closing types {{ help("closings") }}</h4><div class="metric-chart-plot"><canvas data-chart-id="chart_close_bars"></canvas></div></div>
 </div>
 <div class="report-prose">
   <h4>Structural DNA</h4>
   <p>{{ sections.structure.structural_dna }}</p>
-  <h4>Rhythm analysis</h4>
+  <h4>Rhythm analysis {{ help("rhythm") }}</h4>
   <p>{{ sections.structure.rhythm_analysis }}</p>
   <h4>Opening moves</h4>
   <p>{{ sections.structure.opening_moves }}</p>

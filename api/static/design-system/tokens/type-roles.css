@@ -1,0 +1,73 @@
+/* Generated from roles.json by scripts/build-design-typography.mjs. */
+:root {
+  --type-page-title-family: var(--font-sans);
+  --type-page-title-size: 32px;
+  --type-page-title-weight: 500;
+  --type-page-title-line-height: 1.17;
+  --type-page-title-tracking: 0em;
+  --type-page-title-transform: none;
+  --type-card-title-family: var(--font-sans);
+  --type-card-title-size: 15px;
+  --type-card-title-weight: 500;
+  --type-card-title-line-height: 1.4;
+  --type-card-title-tracking: 0.012em;
+  --type-card-title-transform: none;
+  --type-body-family: var(--font-sans);
+  --type-body-size: 14px;
+  --type-body-weight: 400;
+  --type-body-line-height: 1.5;
+  --type-body-tracking: 0.012em;
+  --type-body-transform: none;
+  --type-action-family: var(--font-sans);
+  --type-action-size: 13px;
+  --type-action-weight: 500;
+  --type-action-line-height: 1.5;
+  --type-action-tracking: 0.012em;
+  --type-action-transform: none;
+  --type-parameter-family: var(--font-mono);
+  --type-parameter-size: 12px;
+  --type-parameter-weight: 400;
+  --type-parameter-line-height: 1.5;
+  --type-parameter-tracking: -0.01em;
+  --type-parameter-transform: none;
+  --type-panel-label-family: var(--font-mono);
+  --type-panel-label-size: 12px;
+  --type-panel-label-weight: 500;
+  --type-panel-label-line-height: 1.5;
+  --type-panel-label-tracking: -0.01em;
+  --type-panel-label-transform: none;
+  --type-metadata-family: var(--font-mono);
+  --type-metadata-size: 11px;
+  --type-metadata-weight: 400;
+  --type-metadata-line-height: 1.5;
+  --type-metadata-tracking: -0.01em;
+  --type-metadata-transform: none;
+  --type-caption-family: var(--font-mono);
+  --type-caption-size: 10px;
+  --type-caption-weight: 400;
+  --type-caption-line-height: 1.5;
+  --type-caption-tracking: -0.01em;
+  --type-caption-transform: none;
+  --type-section-label-family: var(--font-label);
+  --type-section-label-size: 11px;
+  --type-section-label-weight: 400;
+  --type-section-label-line-height: 1.5;
+  --type-section-label-tracking: 0.3em;
+  --type-section-label-transform: uppercase;
+  --type-empty-title-family: var(--font-label);
+  --type-empty-title-size: 14px;
+  --type-empty-title-weight: 400;
+  --type-empty-title-line-height: 1.5;
+  --type-empty-title-tracking: 0.3em;
+  --type-empty-title-transform: uppercase;
+}
+[data-type-role="page-title"] { font-family: var(--type-page-title-family); font-size: var(--type-page-title-size); font-weight: var(--type-page-title-weight); line-height: var(--type-page-title-line-height); letter-spacing: var(--type-page-title-tracking); text-transform: var(--type-page-title-transform); }
+[data-type-role="card-title"] { font-family: var(--type-card-title-family); font-size: var(--type-card-title-size); font-weight: var(--type-card-title-weight); line-height: var(--type-card-title-line-height); letter-spacing: var(--type-card-title-tracking); text-transform: var(--type-card-title-transform); }
+[data-type-role="body"] { font-family: var(--type-body-family); font-size: var(--type-body-size); font-weight: var(--type-body-weight); line-height: var(--type-body-line-height); letter-spacing: var(--type-body-tracking); text-transform: var(--type-body-transform); }
+[data-type-role="action"] { font-family: var(--type-action-family); font-size: var(--type-action-size); font-weight: var(--type-action-weight); line-height: var(--type-action-line-height); letter-spacing: var(--type-action-tracking); text-transform: var(--type-action-transform); }
+[data-type-role="parameter"] { font-family: var(--type-parameter-family); font-size: var(--type-parameter-size); font-weight: var(--type-parameter-weight); line-height: var(--type-parameter-line-height); letter-spacing: var(--type-parameter-tracking); text-transform: var(--type-parameter-transform); }
+[data-type-role="panel-label"] { font-family: var(--type-panel-label-family); font-size: var(--type-panel-label-size); font-weight: var(--type-panel-label-weight); line-height: var(--type-panel-label-line-height); letter-spacing: var(--type-panel-label-tracking); text-transform: var(--type-panel-label-transform); }
+[data-type-role="metadata"] { font-family: var(--type-metadata-family); font-size: var(--type-metadata-size); font-weight: var(--type-metadata-weight); line-height: var(--type-metadata-line-height); letter-spacing: var(--type-metadata-tracking); text-transform: var(--type-metadata-transform); }
+[data-type-role="caption"] { font-family: var(--type-caption-family); font-size: var(--type-caption-size); font-weight: var(--type-caption-weight); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-tracking); text-transform: var(--type-caption-transform); }
+[data-type-role="section-label"] { font-family: var(--type-section-label-family); font-size: var(--type-section-label-size); font-weight: var(--type-section-label-weight); line-height: var(--type-section-label-line-height); letter-spacing: var(--type-section-label-tracking); text-transform: var(--type-section-label-transform); }
+[data-type-role="empty-title"] { font-family: var(--type-empty-title-family); font-size: var(--type-empty-title-size); font-weight: var(--type-empty-title-weight); line-height: var(--type-empty-title-line-height); letter-spacing: var(--type-empty-title-tracking); text-transform: var(--type-empty-title-transform); }

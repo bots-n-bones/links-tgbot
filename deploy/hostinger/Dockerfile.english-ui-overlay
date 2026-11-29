@@ -1,0 +1,4 @@
+FROM bnb-links-app:pre-english-ui-20261112
+COPY api/templates/link.html api/templates/link.html
+COPY api/templates/_link_card.html api/templates/_link_card.html
+COPY api/templates/_link_detail_view.html api/templates/_link_detail_view.html

@@ -1,0 +1,16 @@
+{
+  "version": "0.1.0-draft",
+  "status": "Предложение для визуального согласования; основной интерфейс ещё не подключён",
+  "roles": [
+    {"id":"page-title","label":"Заголовок страницы","family":"sans","size":32,"weight":500,"lineHeight":1.17,"tracking":"0em","transform":"none","usage":"Основное название страницы","sample":"Проекты и рабочие процессы"},
+    {"id":"card-title","label":"Название карточки","family":"sans","size":15,"weight":500,"lineHeight":1.4,"tracking":"0.012em","transform":"none","usage":"Название проекта, ассета или карточки","sample":"Осенняя коллекция — видео для запуска"},
+    {"id":"body","label":"Основной текст","family":"sans","size":14,"weight":400,"lineHeight":1.5,"tracking":"0.012em","transform":"none","usage":"Описания и пояснения","sample":"Соедините модели в цепочку и сохраните результат в проекте."},
+    {"id":"action","label":"Действие","family":"sans","size":13,"weight":500,"lineHeight":1.5,"tracking":"0.012em","transform":"none","usage":"Основные подписи действий; геометрия кнопки задаётся отдельно","sample":"Создать проект / Create project"},
+    {"id":"parameter","label":"Параметр","family":"mono","size":12,"weight":400,"lineHeight":1.5,"tracking":"-0.01em","transform":"none","usage":"Поля, значения параметров и машинные подписи","sample":"1920 × 1080 · 24 fps · seed 123456"},
+    {"id":"panel-label","label":"Подпись в скобках","family":"mono","size":12,"weight":500,"lineHeight":1.5,"tracking":"-0.01em","transform":"none","usage":"Короткое имя панели; скобки входят в текст","sample":"[ Проекты ] / [ Projects ]"},
+    {"id":"metadata","label":"Метаданные","family":"mono","size":11,"weight":400,"lineHeight":1.5,"tracking":"-0.01em","transform":"none","usage":"Дата, автор, количество элементов","sample":"Обновлено 2 часа назад · 14 элементов"},
+    {"id":"caption","label":"Мелкая подпись","family":"mono","size":10,"weight":400,"lineHeight":1.5,"tracking":"-0.01em","transform":"none","usage":"Вторичные короткие сведения; не основной текст","sample":"42% · 18 bxb · 1536 × 2048"},
+    {"id":"section-label","label":"Название раздела","family":"label","size":11,"weight":400,"lineHeight":1.5,"tracking":"0.3em","transform":"uppercase","usage":"Короткий заголовок группы","sample":"Недавние / Recent"},
+    {"id":"empty-title","label":"Заголовок пустого состояния","family":"label","size":14,"weight":400,"lineHeight":1.5,"tracking":"0.3em","transform":"uppercase","usage":"Короткое название пустого состояния","sample":"Пока нет проектов"}
+  ]
+}

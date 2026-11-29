@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Voice DNA — @{{ job.channel_username }} — Nova-260{% endblock %}
 {% block content %}
+{% from "channels/_metric_help.html" import help %}
+<link rel="stylesheet" href="/static/css/metric-help.css?v=ds1">
 <div class="eyebrow">Channels</div>
 <h1>Voice DNA — @{{ job.channel_username }}</h1>
 
+<p class="card-meta">Tone, thematic shares and the Register / Structure / Rhetoric / Engagement radar axes are subjective AI estimates. Engagement describes writing devices, not measured audience response. Rhythm is a heuristic; zero does not mean poor writing.</p>
 <div class="disclaimer">
-  Отчёт сгенерирован на основе стилометрического анализа и LLM-интерпретации. Метрики вычислены
-  автоматически; текстовые выводы — субъективная оценка алгоритма, не утверждение о фактах.
+  This report combines stylometric analysis and AI interpretation. Metrics are computed automatically; narrative conclusions are subjective model estimates, not statements of fact.
 </div>
 
 {% if not report_ready %}
@@ -25,24 +27,24 @@
 
 <div class="kpi-hero">
   <div class="kpi-tile">
-    <div class="kpi-value">{{ job.avg_views if job.avg_views is not none else "—" }}</div>
-    <div class="kpi-label">Avg. views</div>
+    <div class="kpi-value">{{ job.median_views if job.median_views is not none else "—" }}</div>
+    <div class="kpi-label">Median views {{ help("median_views") }}</div>
   </div>
   <div class="kpi-tile">
     <div class="kpi-value">{{ job.posts_count }}</div>
-    <div class="kpi-label">Analyzed posts</div>
+    <div class="kpi-label">Analyzed posts {{ help("analyzed_posts") }}</div>
   </div>
   <div class="kpi-tile">
-    <div class="kpi-value" style="font-size: 22px;">{{ date_range }}</div>
-    <div class="kpi-label">Date range</div>
+    <div class="kpi-value kpi-date">{{ date_range }}</div>
+    <div class="kpi-label">Date range {{ help("date_range") }}</div>
   </div>
   <div class="kpi-tile">
     <div class="kpi-value">{{ ((profile.style_consistency or 0) * 100) | round | int }}%</div>
-    <div class="kpi-label">Style consistency</div>
+    <div class="kpi-label">Style consistency {{ help("style_consistency") }}</div>
   </div>
   <div class="kpi-tile">
     <div class="kpi-value">{{ ((profile.structure_consistency or 0) * 100) | round | int }}%</div>
-    <div class="kpi-label">Structure consistency</div>
+    <div class="kpi-label">Structure consistency {{ help("structure_consistency") }}</div>
   </div>
 </div>
 
@@ -72,8 +74,9 @@
 </div>
 
 <script type="application/json" id="chart-data">{{ chart_data | tojson }}</script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script src="/static/js/voice-dna-charts.js"></script>
+<script src="/static/js/metric-help.js?v=3"></script>
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script src="/static/js/voice-dna-charts.js?v=ds2"></script>
 <script>
   function showReportTab(name) {
     document.querySelectorAll(".report-tab").forEach(function (btn) {

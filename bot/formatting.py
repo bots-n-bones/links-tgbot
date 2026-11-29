@@ -4,32 +4,18 @@ HTML, поэтому весь заголовок/текст экранирует
 непроверенного контента напрямую."""
 
 import html
-import re
+from shared.telegram_markdown import render_telegram_markdown
 
-from db.models import Link
+from db.repository import LinkView as Link
 from worker.rag import QAResult
-
-# LLM обычно сам пишет ссылки в тексте ответа markdown-синтаксисом [title](url) —
-# конвертируем это в кликабельный <a>, а не просто экранируем как текст.
-_MD_LINK_RE = re.compile(r"\[([^\[\]]+)\]\((https?://[^\s()]+)\)")
-
 
 def _link_html(url: str, title: str | None) -> str:
     return f'<a href="{html.escape(url, quote=True)}">{html.escape(title or url)}</a>'
 
 
 def render_markdown_links_html(text: str) -> str:
-    """Экранирует текст и превращает markdown-ссылки [title](url) в кликабельные
-    <a> — переиспользуется для /ask-ответов, research-отчётов и дайджестов,
-    где LLM сам пишет ссылки в этом синтаксисе."""
-    parts: list[str] = []
-    last_end = 0
-    for m in _MD_LINK_RE.finditer(text):
-        parts.append(html.escape(text[last_end : m.start()]))
-        parts.append(_link_html(m.group(2), m.group(1)))
-        last_end = m.end()
-    parts.append(html.escape(text[last_end:]))
-    return "".join(parts)
+    """Convert model Markdown to Telegram HTML (legacy public function name)."""
+    return render_telegram_markdown(text)
 
 
 def format_qa_reply_html(result: QAResult) -> str:

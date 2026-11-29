@@ -89,6 +89,10 @@
 <div class="eyebrow">Account</div>
 <h1>Account</h1>
 
+{% if not workspace %}
+<p class="card-meta" role="status">Your personal database is ready. A team is optional.</p>
+{% endif %}
+
 <div class="account-tabs-wrap">
   <input type="radio" name="account-tab" id="tab-profile" class="tab-radio" checked>
   <input type="radio" name="account-tab" id="tab-team" class="tab-radio">
@@ -124,9 +128,8 @@
     <div class="card" style="margin-bottom: 16px;">
       {% if workspace %}
         <p class="card-title">
-          <span class="team-color-dot" style="background: var({{ workspace.color or '--cyan' }});"></span>{{ workspace.name }}
+          {{ workspace.name }}
         </p>
-        <p class="card-meta">{{ workspace.plan }} plan</p>
       {% else %}
         <p class="card-title">Create a team</p>
         <p class="card-meta">You're not part of a team yet — create one to start collecting links together.</p>
@@ -137,15 +140,6 @@
         <input type="text" id="team-name-input" class="input-field" maxlength="200"
                value="{{ workspace.name if workspace else '' }}"
                placeholder="Team name" style="width: 100%; margin-bottom: 10px;">
-        <div class="swatch-picker">
-          {% for color in swatch_colors %}
-            <label class="swatch-option">
-              <input type="radio" name="team-color" value="{{ color }}"
-                     {% if (workspace.color if workspace else '--cyan') == color %}checked{% endif %}>
-              <span style="--swatch-color: var({{ color }});"></span>
-            </label>
-          {% endfor %}
-        </div>
         <button type="submit" class="btn btn-primary">{{ "Save" if workspace else "Create team" }}</button>
         <span id="team-status" class="card-meta"></span>
       </form>
@@ -165,28 +159,12 @@
 
     {% if is_owner %}
     <div class="card">
-      <p class="card-title">Invites</p>
-      <form id="telegram-invite-form" style="display: flex; gap: 8px; margin-top: 10px;">
-        <input type="text" id="telegram-invite-input" class="input-field" inputmode="numeric"
-               placeholder="Telegram ID" style="max-width: 200px;">
-        <button type="submit" class="btn btn-primary">Invite</button>
-      </form>
-      <p id="telegram-invite-status" class="card-meta" style="margin: 8px 0 0;"></p>
-
-      <button id="create-invite-btn" class="btn" style="margin-top: 14px;">Or create a shareable code</button>
-      <p id="invite-status" class="card-meta" style="margin: 8px 0 0;"></p>
-      <ul style="margin: 12px 0 0; padding-left: 18px;">
-        {% for invite in invites %}
-          <li style="margin-bottom: 4px;">
-            {% if invite.target_telegram_id %}
-              <span class="card-meta">Telegram ID {{ invite.target_telegram_id }}</span>
-            {% else %}
-              <code>{{ invite.code }}</code>
-            {% endif %}
-            <span class="card-meta">— {{ invite.status or "pending" }}</span>
-          </li>
-        {% endfor %}
-      </ul>
+      <p class="card-title">Add registered user</p>
+      <form data-json-form="/api/workspace/members"><input name="telegram_id" type="number" min="1" placeholder="Telegram ID" required class="input-field"><button class="btn btn-primary">Add member</button><p role="status"></p></form>
+      <p class="card-meta">The user must be allowed and already registered.</p>
+      <p class="card-title">Connected group chats</p>
+      <ul>{% for chat in workspace.chats %}<li>{{ chat.title or chat.chat_id }} · {{ chat.chat_id }}</li>{% else %}<li>No connected chats</li>{% endfor %}</ul>
+      <form data-json-form="/api/workspace/chats"><input name="chat_id" type="number" placeholder="Group chat ID" required class="input-field"><input name="title" placeholder="Group name" class="input-field"><button class="btn">Connect group</button><p role="status"></p></form>
     </div>
     {% endif %}
   </div>
@@ -227,12 +205,11 @@
     teamForm.addEventListener("submit", function (e) {
       e.preventDefault();
       var name = document.getElementById("team-name-input").value;
-      var colorInput = document.querySelector('input[name="team-color"]:checked');
       var status = document.getElementById("team-status");
       fetch("/api/workspace", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name, color: colorInput ? colorInput.value : "--cyan" }),
+        body: JSON.stringify({ name: name }),
       })
         .then(function (r) {
           if (!r.ok) throw new Error("failed");
@@ -240,53 +217,15 @@
         })
         .then(function () {
           status.textContent = "Saved.";
+          {% if not workspace %}
+          location.assign("/");
+          {% else %}
           location.reload();
+          {% endif %}
         })
         .catch(function () { status.textContent = "Failed to save."; });
     });
   }
 
-  var inviteBtn = document.getElementById("create-invite-btn");
-  if (inviteBtn) {
-    inviteBtn.addEventListener("click", function () {
-      var status = document.getElementById("invite-status");
-      fetch("/api/account/invites", { method: "POST" })
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-          status.textContent = "Created: " + data.code;
-          location.reload();
-        })
-        .catch(function () { status.textContent = "Failed to create invite."; });
-    });
-  }
-
-  var telegramInviteForm = document.getElementById("telegram-invite-form");
-  if (telegramInviteForm) {
-    telegramInviteForm.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var input = document.getElementById("telegram-invite-input");
-      var status = document.getElementById("telegram-invite-status");
-      var targetId = parseInt(input.value, 10);
-      if (!targetId) {
-        status.textContent = "Enter a valid Telegram ID.";
-        return;
-      }
-      fetch("/api/account/invites/by-telegram-id", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ target_telegram_id: targetId }),
-      })
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-          if (data.sent) {
-            status.textContent = "Invite sent — they'll see it in the bot.";
-          } else if (data.fallback) {
-            status.textContent = "They haven't started the bot yet — share this code instead: " + data.code;
-          }
-          location.reload();
-        })
-        .catch(function () { status.textContent = "Failed to send invite."; });
-    });
-  }
 </script>
 {% endblock %}

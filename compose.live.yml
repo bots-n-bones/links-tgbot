@@ -1,0 +1,63 @@
+name: bnb-v2-live
+x-app: &app
+  image: bnb-v2-local:latest
+  build: .
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+asyncpg://user:pass@db:5432/linkcollector
+    REDIS_URL: redis://redis:6379/0
+    CELERY_QUEUE: bnb_v2_live
+  volumes:
+    - .:/app
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: pass
+      POSTGRES_DB: linkcollector
+    volumes:
+      - live_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U user -d linkcollector]
+      interval: 2s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 2s
+      retries: 20
+  api:
+    <<: *app
+    environment:
+      DATABASE_URL: postgresql+asyncpg://user:pass@db:5432/linkcollector
+      REDIS_URL: redis://redis:6379/0
+      CELERY_QUEUE: bnb_v2_live
+      LOCAL_ADMIN_AUTO_LOGIN: "true"
+    command: uvicorn api.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - 127.0.0.1:8000:8000
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8000/health]
+      interval: 3s
+      retries: 20
+  worker:
+    <<: *app
+    command: celery -A worker.tasks worker -Q bnb_v2_live --loglevel=info --concurrency=2
+  beat:
+    <<: *app
+    command: celery -A worker.tasks beat --loglevel=info --schedule=/tmp/bnb-live-beat
+  bot:
+    <<: *app
+    command: python -m bot.main
+volumes:
+  live_pgdata:

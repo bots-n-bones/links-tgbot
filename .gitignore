@@ -17,3 +17,4 @@ dist/
 build/
 celerybeat-schedule
 .claude/
+data/post-photos/
